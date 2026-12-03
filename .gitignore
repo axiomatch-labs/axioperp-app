@@ -1,5 +1,6 @@
 # Keys: never committed.
 maker.json
+taker.json
 judge*.json
 .dev.vars*
 .env*
