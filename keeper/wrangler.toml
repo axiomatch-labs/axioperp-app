@@ -1,6 +1,7 @@
 # The devnet keeper: every minute, sets the SOL-PERP mark from Pyth and keeps
 # a ladder of quotes around it. No public URL; secrets ADMIN_KEY and MAKER_KEY
-# (JSON keypair arrays) are set with `wrangler secret put`.
+# (JSON keypair arrays) and RPC_URL (a devnet RPC that accepts Cloudflare:
+# the public one refuses it) are set with `wrangler secret put`.
 name = "axioperp-keeper"
 main = "src/index.js"
 compatibility_date = "2024-09-23"

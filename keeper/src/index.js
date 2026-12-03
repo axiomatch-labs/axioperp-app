@@ -66,7 +66,9 @@ async function orders(conn, margin) {
 }
 
 async function round(env) {
-  const conn = new Connection(env.RPC, { commitment: "confirmed", disableRetryOnRateLimit: true });
+  // The public devnet RPC refuses Cloudflare's addresses: a provider URL
+  // (with its key) is set as the secret RPC_URL.
+  const conn = new Connection(env.RPC_URL || env.RPC, { commitment: "confirmed", disableRetryOnRateLimit: true });
   const admin = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(env.ADMIN_KEY)));
   const maker = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(env.MAKER_KEY)));
   const m = pda([Buffer.from("margin"), maker.publicKey.toBuffer(), MINT.toBuffer()]);
