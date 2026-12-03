@@ -326,7 +326,10 @@ const KNOWN = [
   { name: "Backpack", url: "https://backpack.app/download", injected: () => window.backpack },
 ];
 const standard = new Map();
-const api = { register: (...ws) => { for (const w of ws) if (w?.features?.["standard:connect"] && w?.features?.["solana:signTransaction"]) standard.set(w.name, w); renderWallets(); return () => {}; } };
+// Not offered: MetaMask has no Solana devnet outside its desktop extension,
+// and warns against the site on connect.
+const HIDDEN = /metamask/i;
+const api = { register: (...ws) => { for (const w of ws) if (w?.features?.["standard:connect"] && w?.features?.["solana:signTransaction"] && !HIDDEN.test(w.name)) standard.set(w.name, w); renderWallets(); return () => {}; } };
 window.addEventListener("wallet-standard:register-wallet", (e) => { try { e.detail(api); } catch {} });
 window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api }));
 
@@ -418,7 +421,7 @@ function showNetwork() {
   if (wallet.devnet === false) {
     $("who").textContent = `${wallet.name} · `;
     $("who").append(Object.assign(document.createElement("span"), { className: "ask", textContent: "not on devnet" }));
-    toast(`${wallet.name} is not on Solana Devnet. Switch its network to Devnet, then trade. MetaMask supports Solana Devnet only in its browser extension, not on mobile; Phantom (Settings → Developer settings → Testnet mode) works everywhere.`, "err");
+    toast(`${wallet.name} is not on Solana Devnet. Switch its network to Devnet, then trade. In Phantom: Settings → Developer settings → Testnet mode.`, "err");
   } else {
     $("who").textContent = `${wallet.name} · devnet`;
   }
