@@ -1,0 +1,281 @@
+{
+  "books": [
+    {
+      "name": "OpenBook v2",
+      "place": 21415,
+      "placeLabel": "20,702\u201322,127",
+      "cancelBehind": 8424,
+      "cancelBehindLabel": "8,424",
+      "cancelBest": 8410,
+      "cancelBestLabel": "8,299\u20138,521",
+      "take300": null,
+      "take300Label": "fails: fills only 255"
+    },
+    {
+      "name": "Phoenix v1",
+      "place": 17759,
+      "placeLabel": "16,922\u201318,595",
+      "cancelBehind": 8476,
+      "cancelBehindLabel": "8,476",
+      "cancelBest": 8610,
+      "cancelBestLabel": "8,445\u20138,775",
+      "take300": 439913
+    },
+    {
+      "name": "Manifest",
+      "place": 9578,
+      "placeLabel": "8,279\u201310,876",
+      "cancelBehind": 5420,
+      "cancelBehindLabel": "5,420",
+      "cancelBest": 5392,
+      "cancelBestLabel": "5,279\u20135,505",
+      "take300": 343356
+    },
+    {
+      "name": "AxioPerp",
+      "place": 4825,
+      "placeLabel": "4,360\u20135,289",
+      "cancelBehind": 3466,
+      "cancelBehindLabel": "3,338\u20133,593",
+      "cancelBest": 4405,
+      "cancelBestLabel": "3,942\u20134,867",
+      "take300": 10578
+    }
+  ],
+  "depth": {
+    "n": [
+      1,
+      10,
+      50,
+      100,
+      300
+    ],
+    "spread": {
+      "OpenBook v2": [
+        32659,
+        57169,
+        167913,
+        314589,
+        null
+      ],
+      "Manifest": [
+        7436,
+        17253,
+        61847,
+        117791,
+        343356
+      ],
+      "Phoenix v1": [
+        18623,
+        27952,
+        79181,
+        147704,
+        439913
+      ],
+      "AxioPerp": [
+        5900,
+        6047,
+        6615,
+        7180,
+        10578
+      ]
+    },
+    "queue": {
+      "OpenBook v2": [
+        32659,
+        56921,
+        172265,
+        318938,
+        null
+      ],
+      "Manifest": [
+        7436,
+        17268,
+        62304,
+        118973,
+        346416
+      ],
+      "Phoenix v1": [
+        18623,
+        27541,
+        78844,
+        148298,
+        442322
+      ],
+      "AxioPerp": [
+        6048,
+        6048,
+        6048,
+        6048,
+        6048
+      ]
+    },
+    "fails": {
+      "spread": {
+        "OpenBook v2": {
+          "ok": 255,
+          "cu": 784768,
+          "fail": 256
+        },
+        "Manifest": {
+          "ok": 1228,
+          "cu": 1399066,
+          "fail": 1229
+        },
+        "Phoenix v1": {
+          "ok": 905,
+          "cu": 1399202,
+          "fail": 906
+        },
+        "AxioPerp": {
+          "never": true
+        }
+      },
+      "queue": {
+        "OpenBook v2": {
+          "ok": 211,
+          "cu": 686685,
+          "fail": 212
+        },
+        "Manifest": {
+          "ok": 1223,
+          "cu": 1399356,
+          "fail": 1224
+        },
+        "Phoenix v1": {
+          "ok": 897,
+          "cu": 1398812,
+          "fail": 898
+        },
+        "AxioPerp": {
+          "never": true
+        }
+      }
+    }
+  },
+  "liquidation": {
+    "typical": [
+      {
+        "what": "Gap past bankruptcy: whole position deleveraged, shortfall charged",
+        "cu": 7365
+      },
+      {
+        "what": "Sweep 30 lots into the book, deleverage 70",
+        "cu": 10338
+      },
+      {
+        "what": "Claim and liquidation with deleveraging, one transaction",
+        "cu": 11490
+      }
+    ],
+    "adversarial": [
+      {
+        "orders": 32,
+        "markets": 1,
+        "sweep": "to bankruptcy, rest deleveraged",
+        "cu": 72740
+      },
+      {
+        "orders": 32,
+        "markets": 1,
+        "sweep": "halts inside a queue",
+        "cu": 75809
+      },
+      {
+        "orders": 32,
+        "markets": 1,
+        "sweep": "none: gap past bankruptcy, shortfall to insurance then the other side",
+        "cu": 73582
+      },
+      {
+        "orders": 32,
+        "markets": 8,
+        "sweep": "to bankruptcy, rest deleveraged",
+        "cu": 80052
+      },
+      {
+        "orders": 32,
+        "markets": 8,
+        "sweep": "halts inside a queue",
+        "cu": 83079
+      },
+      {
+        "orders": 0,
+        "markets": 8,
+        "sweep": "to bankruptcy, rest deleveraged",
+        "cu": 22470
+      },
+      {
+        "orders": 0,
+        "markets": 8,
+        "sweep": "halts inside a queue",
+        "cu": 20773
+      }
+    ],
+    "worst": 83079,
+    "rivals": {
+      "title": "The same liquidation on the other books",
+      "note": "The spot books have no liquidation instruction, so we ran the same work with their own instructions: close the position by selling it into the same book, 31 prices with 8 orders each, halting inside a queue, then pay the makers if the book needs a separate step for it. AxioPerp does it in one instruction, with margin checked across 8 markets and deleveraging included.",
+      "head": [
+        "Book",
+        "Close the position",
+        "Pay the makers",
+        "Total",
+        "In one transaction"
+      ],
+      "rows": [
+        [
+          "OpenBook v2",
+          614697,
+          "1,015,492<small>crank, 3 transactions</small>",
+          1630189,
+          "<span class=\"ask\">NO</span><small>over the 1.4M limit</small>"
+        ],
+        [
+          "Phoenix v1",
+          300678,
+          "none",
+          300678,
+          "yes"
+        ],
+        [
+          "Manifest",
+          300854,
+          "none",
+          300854,
+          "yes"
+        ],
+        [
+          "AxioPerp",
+          20773,
+          "none",
+          20773,
+          "yes"
+        ]
+      ],
+      "cancel": {
+        "title": "Cancelling one order",
+        "note": "One cancel instruction each, on the same local validator.",
+        "rows": [
+          [
+            "AxioPerp",
+            "3,338\u20134,867"
+          ],
+          [
+            "Manifest",
+            "7,567"
+          ],
+          [
+            "OpenBook v2",
+            "8,262"
+          ],
+          [
+            "Phoenix v1",
+            "8,586"
+          ]
+        ]
+      }
+    },
+    "position": 20773
+  }
+}

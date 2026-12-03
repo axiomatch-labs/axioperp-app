@@ -1,0 +1,18 @@
+{
+  "name": "axioperp-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "deploy": "node build.mjs && wrangler pages deploy demo --project-name axioperp --branch main --commit-dirty=true",
+    "keeper:deploy": "cd keeper && wrangler deploy --config wrangler.toml",
+    "stats": "node gas-stats.mjs"
+  },
+  "dependencies": {
+    "@solana/spl-token": "^0.4.9",
+    "@solana/web3.js": "1.98.0"
+  },
+  "devDependencies": {
+    "wrangler": "^3.114.0"
+  }
+}

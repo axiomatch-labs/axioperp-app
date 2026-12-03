@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AxioPerp · Docs</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .docs { max-width: 1320px; margin: 0 auto; display: grid; grid-template-columns: 250px minmax(0, 1fr) 220px; gap: 40px; padding: 0 16px; }
+  @media (max-width: 1100px) { .docs { grid-template-columns: 220px minmax(0, 1fr); } .toc { display: none; } }
+  @media (max-width: 760px) { .docs { grid-template-columns: 1fr; } .side { display: none; } }
+  .side, .toc { position: sticky; top: 64px; align-self: start; max-height: calc(100vh - 64px); overflow-y: auto; padding: 28px 0; }
+  .side .group { margin-bottom: 22px; }
+  .side .group-title { font-size: 12px; font-weight: 600; color: var(--fg); margin-bottom: 6px; padding-left: 12px; }
+  .side a { display: block; color: var(--muted); font-size: 14px; padding: 5px 12px; border-radius: 8px; border-left: 2px solid transparent; text-decoration: none; }
+  .side a:hover { color: var(--fg); background: var(--panel); }
+  .side a.on { color: #d9ccff; background: rgba(139,92,246,0.12); }
+  .toc .t { font-size: 12px; font-weight: 600; margin-bottom: 8px; }
+  .toc a { display: block; color: var(--dim); font-size: 13px; padding: 3px 0 3px 10px; border-left: 1px solid var(--line); text-decoration: none; }
+  .toc a.on { color: var(--cyan); border-left-color: var(--cyan); }
+  article { padding: 28px 0 80px; min-width: 0; }
+  article section { scroll-margin-top: 80px; padding-bottom: 28px; margin-bottom: 28px; border-bottom: 1px solid var(--line); }
+  article section:last-child { border-bottom: 0; }
+  .eyebrow { color: var(--violet); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  article h1 { font-size: 34px; letter-spacing: -0.025em; margin: 0 0 8px; line-height: 1.15; }
+  article h2 { font-size: 24px; letter-spacing: -0.015em; margin: 0 0 10px; }
+  article h3 { font-size: 17px; margin: 22px 0 8px; }
+  article p, article li { color: #c9ccd8; }
+  article .lead { font-size: 17px; color: var(--muted); margin-top: 0; }
+  article ol, article ul { padding-left: 22px; } article li { margin: 6px 0; }
+  .callout { display: flex; gap: 12px; border: 1px solid rgba(34,211,238,0.3); background: rgba(34,211,238,0.06); border-radius: 12px; padding: 12px 14px; margin: 16px 0; font-size: 14px; }
+  .callout.violet { border-color: rgba(139,92,246,0.35); background: rgba(139,92,246,0.08); }
+  .callout .ic { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--grad); color: #06070c; font-weight: 700; font-size: 13px; display: grid; place-items: center; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin: 16px 0; }
+  .cards.quad { grid-template-columns: repeat(2, 1fr); }
+  @media (max-width: 600px) { .cards.quad { grid-template-columns: 1fr; } }
+  .lcard { display: block; border: 1px solid var(--line); background: var(--panel); border-radius: 14px; padding: 16px; text-decoration: none !important; transition: border-color .15s, transform .15s; }
+  .lcard:hover { border-color: rgba(139,92,246,0.6); transform: translateY(-2px); }
+  .lcard .k { font-size: 12px; color: var(--violet); font-weight: 600; margin-bottom: 6px; }
+  .lcard .h { color: var(--fg); font-weight: 600; margin-bottom: 6px; line-height: 1.35; }
+  .lcard .d { color: var(--muted); font-size: 13px; }
+  .params td:first-child { color: var(--fg); }
+  .params td:last-child { text-align: right; font-family: "JetBrains Mono", monospace; color: #d9ccff; white-space: nowrap; }
+  .steps { counter-reset: s; list-style: none; padding-left: 0 !important; }
+  .steps li { counter-increment: s; position: relative; padding-left: 40px; margin: 14px 0; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; background: rgba(139,92,246,0.18); border: 1px solid rgba(139,92,246,0.5); color: #d9ccff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+  .steps b { color: var(--fg); }
+  .cmp th, .cmp td { text-align: center; } .cmp th:first-child, .cmp td:first-child { text-align: left; }
+  .yes { color: var(--green); font-weight: 600; } .no { color: var(--red); font-weight: 600; } .cmp small { display: block; color: var(--dim); font-weight: 400; }
+  .formula { font-family: "JetBrains Mono", monospace; background: var(--solid); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 12px 0; color: #d9ccff; overflow-x: auto; }
+</style>
+</head>
+<body>
+__NAV__
+<div class="docs">
+  <nav class="side" id="side">
+    <div class="group"><div class="group-title">Get started</div>
+      <a href="#overview">Overview</a><a href="#quickstart">Quickstart</a></div>
+    <div class="group"><div class="group-title">Order book</div>
+      <a href="#compare">Order books on Solana</a><a href="#crankless">Crankless</a><a href="#parallel">Built for parallel execution</a><a href="#market-orders">Market orders</a><a href="#staleness">Staleness resolution</a></div>
+    <div class="group"><div class="group-title">Risk</div>
+      <a href="#liquidation">Liquidation</a><a href="#adl">Deleveraging</a><a href="#fairness">Fairness of deleveraging</a></div>
+    <div class="group"><div class="group-title">Fees</div>
+      <a href="#fees">Fees and parameters</a></div>
+    <div class="group"><div class="group-title">Research</div>
+      <a href="#papers">Our papers</a></div>
+  </nav>
+
+  <article>
+    <section id="overview">
+      <div class="eyebrow">Get started</div>
+      <h1>AxioPerp</h1>
+      <p class="lead">A fully on-chain perpetuals order book on Solana: crankless, built for parallel execution, with market orders that cost almost nothing more as they fill more.</p>
+      <div class="cards quad">
+        <a class="lcard" href="#crankless"><div class="k">No crank</div><div class="h">A trade completes in the taker&#39;s own transaction</div><div class="d">No event queue to drain, no crank to run.</div></a>
+        <a class="lcard" href="#parallel"><div class="k">Parallel execution</div><div class="h">Designed for declared state access</div><div class="d">What Solana's execution model requires of an order book.</div></a>
+        <a class="lcard" href="#market-orders"><div class="k">Compute units</div><div class="h">10,578 CU across 300 prices</div><div class="d">32× less than the next best book.</div></a>
+        <a class="lcard" href="#staleness"><div class="k">Staleness</div><div class="h">Resolved, with optimal storage</div><div class="d">Proven correct; N+1 storage for N ticks, and no less is enough.</div></a>
+      </div>
+    </section>
+
+    <section id="quickstart">
+      <div class="eyebrow">Get started</div>
+      <h2>Quickstart</h2>
+      <ol class="steps">
+        <li><b>Switch your wallet to devnet</b> and get a little devnet SOL from <a href="https://faucet.solana.com" target="_blank" rel="noopener">faucet.solana.com</a>.</li>
+        <li><b>Open <a href="index.html">Trade</a>, connect, and press <i>Get 10,000 test USDC and deposit</i>.</b></li>
+        <li><b>Trade.</b> Every transaction shows its compute units, with a link to the explorer.</li>
+      </ol>
+    </section>
+
+    <section id="compare">
+      <div class="eyebrow">Order book</div>
+      <h2>Order books on Solana</h2>
+      <div class="table-wrap"><table class="cmp">
+        <thead><tr><th>Order book</th><th>Product</th><th>Market order of any depth</th><th>Crankless</th><th>Parallel execution among distinct books</th></tr></thead>
+        <tbody>
+          <tr><td>OpenBook v2</td><td>spot</td><td class="no">NO</td><td class="no">NO</td><td class="yes">YES</td></tr>
+          <tr><td>Manifest</td><td>spot</td><td class="no">NO</td><td class="yes">YES</td><td class="yes">YES<small>except global orders</small></td></tr>
+          <tr><td>Phoenix v1</td><td>spot</td><td class="no">NO</td><td class="yes">YES</td><td class="yes">YES</td></tr>
+          <tr><td>Phoenix perpetuals</td><td>perp</td><td class="no">NO</td><td class="yes">YES<small>except spline orders</small></td><td class="no">NO</td></tr>
+          <tr class="ours"><td>AxioPerp</td><td>perp</td><td class="yes">YES</td><td class="yes">YES</td><td class="yes">YES</td></tr>
+        </tbody>
+      </table></div>
+      <h3>Market order of any depth</h3>
+      <p>The other four books visit every order they fill, so a market order costs O(N) in the orders it crosses. AxioPerp's costs O(log N) (<a href="https://github.com/axiomatch-labs/papers/blob/main/orderbook-plane-tree/orderbook-plane-tree.pdf" target="_blank" rel="noopener">plane tree paper</a>). This matters most in liquidation, which closes positions with a market order.</p>
+      <h3>Crank</h3>
+      <p>OpenBook v2 writes a record for every fill, and a separate crank transaction delivers it to the maker later. Phoenix perpetuals runs a crank to uncross its book.</p>
+      <h3>Parallel execution among distinct books</h3>
+      <p>OpenBook v2, Manifest and Phoenix v1 keep balances per book, so market orders on different books do not conflict. Manifest's global orders share one balance across books. Every Phoenix perpetuals order declares the same written accounts: in 22 recent orders from 8 traders across markets, all 22 wrote the same four accounts, one of them 1.6 MB. Any two of its orders conflict, so in a crash that hits both BTC and SOL, the BTC liquidation waits for the SOL one. In AxioPerp, no instruction in one market writes an account of another, so those two liquidations run in parallel.</p>
+    </section>
+
+    <section id="crankless">
+      <div class="eyebrow">Order book</div>
+      <h2>Crankless</h2>
+      <p>A market order matches and settles the taker inside its own transaction, and every maker's fill is fixed at that moment. There is no event queue to drain and no crank to run. On OpenBook v2, the crank that pays the makers of a 300-price market order costs a further 1,239,387 CU across 32 transactions.</p>
+    </section>
+
+    <section id="parallel">
+      <div class="eyebrow">Order book</div>
+      <h2>Built for parallel execution</h2>
+      <p>Solana runs transactions in parallel by having each one declare up front the state it will touch. On such a chain, a market order on a large enough book must cross prices it never touches, so the book necessarily carries staleness (<a href="https://github.com/axiomatch-labs/papers/blob/main/parallel-execution-order-book/parallel-execution-order-book.pdf" target="_blank" rel="noopener"><i>Order book design under parallel execution with static state access</i></a>). AxioPerp is designed around this from the start: it resolves staleness with its local and global clocks, instead of assuming it never happens.</p>
+    </section>
+
+    <section id="market-orders">
+      <div class="eyebrow">Order book</div>
+      <h2>Market orders</h2>
+      <p>A market order's cost hardly grows with what it fills. Filling 300 orders costs 10,578 CU across 300 prices and 6,048 CU at a single price. The other books take 343,356 to 773,546 CU for the same order (<a href="cu.html">measurements</a>).</p>
+      <p>This is not tuning. If a sweep is to be sublinear with the least work, the book must be a plane tree (<a href="https://github.com/axiomatch-labs/papers/blob/main/orderbook-plane-tree/orderbook-plane-tree.pdf" target="_blank" rel="noopener"><i>Sublinear market order sweep in order book implies a plane tree structure</i></a>).</p>
+    </section>
+
+    <section id="staleness">
+      <div class="eyebrow">Order book</div>
+      <h2>Staleness resolution</h2>
+      <p>A sweep consumes whole ranges of prices without rewriting them. Whatever it consumed is recognized as consumed whenever it is read later, by an algorithm proven correct. It uses N+1 storage for N price ticks, and N is proven not to be enough (<a href="https://github.com/axiomatch-labs/papers/blob/main/resolution-of-staleness/resolution-of-staleness.pdf" target="_blank" rel="noopener"><i>Resolution of staleness in order book with sublinear market order sweep</i></a>).</p>
+      <p>Staleness never shows: the order book on the trade page is read through the program, which skips consumed state exactly as a sweep does.</p>
+    </section>
+
+    <section id="liquidation">
+      <div class="eyebrow">Risk</div>
+      <h2>Liquidation</h2>
+      <p>Below maintenance margin, anyone can liquidate an account in one instruction:</p>
+      <ol class="steps">
+        <li><b>The book.</b> The position is sold into the book, no worse than the band around the mark and no worse than the bankruptcy price.</li>
+        <li><b>Deleveraging.</b> What the book cannot take closes at the mark against the other side, in proportion to size.</li>
+        <li><b>Shortfall.</b> The insurance fund pays first. Anything left is charged to the other side, in proportion to size.</li>
+      </ol>
+      <p>The worst case we could build costs 83,079 CU (<a href="cu.html#liquidation">CU page</a>).</p>
+    </section>
+
+    <section id="adl">
+      <div class="eyebrow">Risk</div>
+      <h2>Deleveraging</h2>
+      <p>Every position on the other side keeps the same fraction of its size:</p>
+      <div class="formula">g = 1 − L / Q</div>
+      <p>Here <span class="mono">L</span> is what the book could not absorb and <span class="mono">Q</span> is the other side's open interest. It is kept as a per-side index, so it costs the same whether the other side has ten positions or a million. This is the proportional rule of Schlegel and Mamageishvili, <a href="https://arxiv.org/abs/2611.26623v1" target="_blank" rel="noopener"><i>Path-Independent Deleveraging Rules</i></a>.</p>
+    </section>
+
+    <section id="fairness">
+      <div class="eyebrow">Risk</div>
+      <h2>Fairness of deleveraging</h2>
+      <p>Many venues deleverage by ranking: the positions with the highest profit and leverage are closed first, often in full, while the rest of the side is untouched. AxioPerp's rule treats every position on the other side alike.</p>
+      <ul>
+        <li><b>Equal treatment.</b> Every position keeps the same fraction <span class="mono">g</span> of its size and pays the same share of any shortfall per unit. No account is targeted for being at the top of a ranking.</li>
+        <li><b>Everyone's risk falls.</b> Each position's leverage is multiplied by <span class="mono">g</span>, so the whole side de-risks together. A charge alone, with no reduction, would leave the side's leverage where it was.</li>
+        <li><b>Path-independent.</b> The outcome does not depend on the order or the grouping of deleveraging events. Applying them one at a time gives the same result as applying them together, and AxioPerp's lazy index reproduces this exactly.</li>
+        <li><b>Split-proof.</b> Splitting a position across accounts, merging accounts or reopening one does not change what it is charged, so there is nothing to gain by gaming it.</li>
+      </ul>
+      <p>Schlegel and Mamageishvili show that the path-independent, split-proof rules form a one-parameter family. It runs from proportional division to water-filling, and the parameter trades fairness against platform risk. Proportional division is its fairest end. Applied to Hyperliquid's ADL episode of 10 October 2025, a range of intermediate members of this family improves on the allocation actually used, both in how evenly the burden falls and in the risk that followed (<a href="https://arxiv.org/abs/2611.26623v1" target="_blank" rel="noopener"><i>Path-Independent Deleveraging Rules</i></a>).</p>
+    </section>
+
+    <section id="fees">
+      <div class="eyebrow">Fees</div>
+      <h2>Fees and parameters</h2>
+      <div class="table-wrap"><table class="params">
+        <tbody>
+          <tr><td>Taker / maker fee</td><td>5 bp / 0</td></tr>
+          <tr><td>Liquidation bonus, to the liquidator</td><td>0.5%, cap 50 USDC</td></tr>
+          <tr><td>Insurance fee, on liquidation</td><td>0.5%</td></tr>
+          <tr><td>Initial / maintenance margin</td><td>10% / 5%</td></tr>
+          <tr><td>Liquidation band around the mark</td><td>5%</td></tr>
+          <tr><td>Tick / unit</td><td>$0.01 / 0.001 SOL</td></tr>
+          <tr><td>Program (devnet)</td><td><a href="https://explorer.solana.com/address/__PROGRAM__?cluster=devnet" target="_blank" rel="noopener">__PROGRAM_SHORT__ ↗</a></td></tr>
+        </tbody>
+      </table></div>
+    </section>
+
+    <section id="papers">
+      <div class="eyebrow">Research</div>
+      <h2>Our papers</h2>
+      <div class="cards">
+        <a class="lcard" href="https://github.com/axiomatch-labs/papers/blob/main/orderbook-plane-tree/orderbook-plane-tree.pdf" target="_blank" rel="noopener"><div class="k">Aug 2026</div><div class="h">Sublinear market order sweep in order book implies a plane tree structure</div></a>
+        <a class="lcard" href="https://github.com/axiomatch-labs/papers/blob/main/resolution-of-staleness/resolution-of-staleness.pdf" target="_blank" rel="noopener"><div class="k">Sep 2026</div><div class="h">Resolution of staleness in order book with sublinear market order sweep</div></a>
+        <a class="lcard" href="https://github.com/axiomatch-labs/papers/blob/main/parallel-execution-order-book/parallel-execution-order-book.pdf" target="_blank" rel="noopener"><div class="k">Dec 2026</div><div class="h">Order book design under parallel execution with static state access</div></a>
+      </div>
+    </section>
+  </article>
+
+  <aside class="toc"><div class="t">On this page</div><div id="toc"></div></aside>
+</div>
+<script>
+  const secs = [...document.querySelectorAll("article section")];
+  const side = [...document.querySelectorAll(".side a")];
+  document.getElementById("toc").innerHTML = secs.map((s) => `<a href="#${s.id}">${s.querySelector("h1,h2").textContent}</a>`).join("");
+  const toc = [...document.querySelectorAll("#toc a")];
+  const obs = new IntersectionObserver((es) => {
+    for (const e of es) if (e.isIntersecting) {
+      const id = e.target.id;
+      for (const a of [...side, ...toc]) a.classList.toggle("on", a.getAttribute("href") === "#" + id);
+    }
+  }, { rootMargin: "-80px 0px -70% 0px" });
+  secs.forEach((s) => obs.observe(s));
+</script>
+</body>
+</html>

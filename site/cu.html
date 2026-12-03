@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AxioPerp · Compute units</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  main { max-width: 1120px; }
+  .hero h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; letter-spacing: -0.03em; margin: 18px 0 10px; }
+  .hero h1 span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { color: var(--muted); max-width: 700px; margin: 0 0 24px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  @media (max-width: 860px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile { padding: 16px; }
+  .tile label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .tile .v { font: 700 26px "JetBrains Mono", monospace; }
+  .tile .s { color: var(--green); font-size: 12px; margin-top: 2px; }
+  section { margin-top: 16px; scroll-margin-top: 70px; }
+  .card h3 { font-size: 15px; margin: 18px 0 8px; font-weight: 600; }
+  .card h3:first-of-type { margin-top: 4px; }
+  .bar { display: grid; grid-template-columns: 110px 1fr 120px; align-items: center; gap: 12px; margin: 7px 0; font-size: 14px; }
+  .bar .name { color: var(--muted); }
+  .bar.ours .name { color: var(--fg); font-weight: 600; }
+  .track { height: 12px; border-radius: 999px; background: rgba(255,255,255,0.05); overflow: hidden; }
+  .fill { height: 100%; border-radius: 999px; background: rgba(255,255,255,0.22); }
+  .ours .fill { background: var(--grad); box-shadow: 0 0 16px rgba(139,92,246,0.6); }
+  .bar .val { text-align: right; font-family: "JetBrains Mono", monospace; font-size: 13px; }
+  .ours .val { color: #d9ccff; font-weight: 600; }
+  .mult { text-align: right; font-size: 12px; color: var(--green); margin: -3px 0 4px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  td.num, th.num { text-align: right; font-family: "JetBrains Mono", monospace; }
+  .muted { color: var(--dim); }
+  td small { display: block; color: var(--dim); font-size: 11px; font-family: Inter, sans-serif; }
+  .yes { color: var(--green); }
+  .method { font-size: 13px; color: var(--muted); }
+  .method li { margin: 4px 0; }
+</style>
+</head>
+<body>
+__NAV__
+<main>
+  <section class="hero" style="margin-top:0">
+    <h1>Compute units, <span>measured</span>.</h1>
+    <p>Every number on this page is measured, not estimated. We ran each book's mainnet program on the same local validator with its own client, tested liquidation on the compiled program, and averaged live devnet transactions you can check in the explorer.</p>
+  </section>
+
+  <div class="tiles" id="tiles"></div>
+
+  <section class="card" id="live">
+    <h2>Live on devnet</h2>
+    <p class="note" style="margin-top:0">Per-instruction compute units of recent AxioPerp transactions on devnet, read from the program logs, including the keeper's. <span id="livemeta"></span></p>
+    <div class="table-wrap"><table><thead><tr><th>Action</th><th class="num">Count</th><th class="num">Mean</th><th class="num">Median</th><th class="num">p95</th><th class="num">Max</th></tr></thead><tbody id="livebody"></tbody></table></div>
+  </section>
+
+  <section class="card" id="compare">
+    <h2>Against other on-chain order books</h2>
+    <p class="note" style="margin-top:0">One transaction per action. AxioPerp includes its margin check and event log; the others are spot books with neither.</p>
+    <div id="bars"></div>
+  </section>
+
+  <section class="card" id="depth">
+    <h2>Market order as it fills more</h2>
+    <p class="note" style="margin-top:0">One market order fills <i>N</i> resting orders of 10 lots each, either at <i>N</i> different prices or all at one price.</p>
+    <div>
+      <div><h3>N orders at N prices</h3><div class="table-wrap"><table id="spread"></table></div></div>
+      <div><h3>N orders at one price</h3><div class="table-wrap"><table id="queue"></table></div></div>
+    </div>
+    <p class="note"><b>Fails at N</b>: the smallest N one market order cannot fill. OpenBook v2 stops matching after 255 orders, and at one price runs out of memory at 212. Phoenix v1 and Manifest run out of the 1.4M compute limit; Phoenix v1 was measured on its largest market, 4,096 orders a side. AxioPerp's market order is O(log N): it never fails.</p>
+  </section>
+
+  <section class="card" id="liquidation">
+    <h2>Liquidation</h2>
+    <p class="note" style="margin-top:0">On the compiled program in LiteSVM. One instruction does it all: withdraws the account's orders, sweeps the book, deleverages the rest and settles any shortfall.</p>
+    <h3>Typical</h3>
+    <div class="table-wrap"><table><tbody id="liqtyp"></tbody></table></div>
+    <div id="rivals"></div>
+    <h3>Worst case</h3>
+    <p class="note">AxioPerp's own worst case, built to cost as much as the program allows:</p>
+    <ul class="method">
+      <li>the account has the maximum 32 open orders in the market, and all of them must be unwound: fully filled orders are claimed, partly filled ones claimed and cancelled, untouched ones cancelled, spread over every page the transaction passes;</li>
+      <li>it holds positions in the maximum 8 markets, so health reads eight marks;</li>
+      <li>the sweep crosses 31 prices of 8 orders each, over ground earlier sweeps cleared and makers refilled;</li>
+      <li>it either halts inside a queue, or stops at bankruptcy and deleverages the rest; or there is no sweep, and the shortfall is charged.</li>
+    </ul>
+    <div class="table-wrap"><table><thead><tr><th class="num">Open orders</th><th class="num">Markets</th><th>Sweep</th><th class="num">Compute units</th></tr></thead><tbody id="liqadv"></tbody></table></div>
+    <p class="note">The worst case is <b id="worst" style="color:#d9ccff"></b> CU, within one transaction's 1.4M limit. Most of it is unwinding the 32 orders; without open orders the same liquidation takes 20,773–22,470 CU.</p>
+  </section>
+
+  <section class="card" id="method">
+    <h2>Method</h2>
+    <ul class="method">
+      <li><b>Rival books</b>: OpenBook v2, Phoenix v1 and Manifest programs dumped from mainnet, run on the same <code>solana-test-validator</code>, each driven by its own client. Ranges are over the price and queue position of the order.</li>
+      <li><b>Liquidation</b>: the AxioPerp program as deployed, in LiteSVM 0.18.</li>
+      <li><b>Live devnet</b>: the consumption each AxioPerp instruction logs, over the market's recent transactions.</li>
+    </ul>
+  </section>
+  <footer>AxioPerp · <a href="docs.html">Docs</a> · <a href="index.html">Trade</a></footer>
+</main>
+<script>
+const NUMS = __NUMS__;
+const GAS = __GAS__;
+const $ = (id) => document.getElementById(id);
+const f = (n) => n == null ? "–" : n.toLocaleString("en-US");
+const ours = NUMS.books.find((b) => b.name === "AxioPerp");
+const rivals = NUMS.books.filter((b) => b.name !== "AxioPerp");
+const best = (k) => Math.min(...rivals.map((b) => b[k]).filter((v) => v != null));
+
+// Tiles
+const tile = (label, v, s) => `<div class="card tile"><label>${label}</label><div class="v">${v}</div><div class="s">${s}</div></div>`;
+$("tiles").innerHTML =
+  tile("Place an order", f(ours.place), `${(best("place") / ours.place).toFixed(1)}× less than the next best`) +
+  tile("Market order, 300 prices", f(ours.take300), `${Math.round(best("take300") / ours.take300)}× less than the next best`) +
+  tile("Market order, 300 orders at one price", f(NUMS.depth.queue.AxioPerp[4]), `${Math.round(Math.min(...Object.entries(NUMS.depth.queue).filter(([k, v]) => k !== "AxioPerp" && v[4] != null).map(([, v]) => v[4])) / NUMS.depth.queue.AxioPerp[4])}× less than the next best`) +
+  tile("Liquidation, 248-order book", f(NUMS.liquidation.position), `${Math.floor(300678 / NUMS.liquidation.position)}× less than the next best`);
+
+// Live
+const order = ["Place", "Cancel", "Market order", "Claim", "Liquidate", "Set mark"];
+const label = { Claim: "Claim (the keeper's batches, up to 20 orders)" };
+const rows = order.filter((k) => GAS[k]).map((k) => { const g = GAS[k]; return `<tr><td>${label[k] ?? k}</td><td class="num">${f(g.count)}</td><td class="num"><span class="cu">${f(g.mean)}</span></td><td class="num">${f(g.median)}</td><td class="num">${f(g.p95)}</td><td class="num">${f(g.max)}</td></tr>`; });
+$("livebody").innerHTML = rows.join("") || `<tr><td colspan="6" class="empty">No data yet</td></tr>`;
+if (GAS._meta) $("livemeta").textContent = `${f(GAS._meta.transactions)} transactions, read ${new Date(GAS._meta.at).toUTCString()}.`;
+
+// Bars, linear within each group
+const groups = [["Place one order", "place"], ["Cancel behind the best", "cancelBehind"], ["Cancel the best order", "cancelBest"], ["Market order across 300 prices", "take300"]];
+let html = "";
+for (const [title, key] of groups) {
+  html += `<h3>${title}</h3>`;
+  const top = Math.max(...NUMS.books.map((b) => b[key] ?? 0));
+  for (const b of NUMS.books) {
+    const isOurs = b.name === "AxioPerp";
+    const failed = b[key] == null;
+    html += `<div class="bar ${isOurs ? "ours" : ""}"><div class="name">${b.name}</div><div class="track"><div class="fill" style="width:${failed ? 100 : Math.max(1.5, (b[key] / top) * 100)}%${failed ? ";background:rgba(244,63,94,0.5)" : ""}"></div></div><div class="val${failed ? " ask" : ""}">${b[key + "Label"] ?? f(b[key])}</div></div>`;
+    if (isOurs) { const m = best(key) / b[key]; html += `<div class="mult">${m >= 10 ? Math.round(m) : m.toFixed(1)}× less than the next best</div>`; }
+  }
+}
+$("bars").innerHTML = html;
+
+// Depth tables
+for (const kind of ["spread", "queue"]) {
+  const d = NUMS.depth[kind];
+  const F = (NUMS.depth.fails ?? {})[kind] ?? {};
+  const failCell = (name) => {
+    const r = F[name];
+    if (r === undefined) return "";
+    if (r === null) return `<td class="num muted">measuring</td>`;
+    if (r.never) return `<td class="num yes">never</td>`;
+    return `<td class="num"><span class="ask">${r.upto ? "≤ " : ""}${f(r.fail)}</span></td>`;
+  };
+  const head = `<thead><tr><th>Book, N</th>${NUMS.depth.n.map((n) => `<th class="num">${n}</th>`).join("")}<th class="num">Fails at N</th></tr></thead>`;
+  const body = Object.entries(d).map(([name, v]) => `<tr class="${name === "AxioPerp" ? "ours" : ""}"><td>${name}</td>${v.map((x) => `<td class="num">${x == null ? '<span class="ask">fails</span>' : f(x)}</td>`).join("")}${failCell(name)}</tr>`).join("");
+  $(kind).innerHTML = head + `<tbody>${body}</tbody>`;
+}
+
+// Liquidation
+$("liqtyp").innerHTML = NUMS.liquidation.typical.map((r) => `<tr><td>${r.what}</td><td class="num"><span class="cu">${f(r.cu)}</span></td></tr>`).join("");
+$("liqadv").innerHTML = NUMS.liquidation.adversarial.map((r) => `<tr class="${r.cu === NUMS.liquidation.worst ? "ours" : ""}"><td class="num">${r.orders}</td><td class="num">${r.markets}</td><td>${r.sweep}</td><td class="num"><span class="cu">${f(r.cu)}</span></td></tr>`).join("");
+$("worst").textContent = f(NUMS.liquidation.worst);
+const R = NUMS.liquidation.rivals;
+if (R) {
+  $("rivals").innerHTML = `<h3>${R.title}</h3><p class="note">${R.note}</p><div class="table-wrap"><table><thead><tr>${R.head.map((h, i) => `<th class="${i ? "num" : ""}">${h}</th>`).join("")}</tr></thead><tbody>${R.rows.map((r) => `<tr class="${r[0] === "AxioPerp" ? "ours" : ""}">${r.map((c, i) => `<td class="${i ? "num" : ""}">${typeof c === "number" ? `<span class="${r[0] === "AxioPerp" && i === 3 ? "cu" : ""}">${f(c)}</span>` : c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+    + (R.cancel ? `<h3>${R.cancel.title}</h3><p class="note">${R.cancel.note}</p><div class="table-wrap"><table><tbody>${R.cancel.rows.map((r) => `<tr class="${r[0] === "AxioPerp" ? "ours" : ""}"><td>${r[0]}</td><td class="num">${r[1]}</td></tr>`).join("")}</tbody></table></div>` : "");
+}
+</script>
+</body>
+</html>

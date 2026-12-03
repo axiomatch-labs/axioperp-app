@@ -1,0 +1,46 @@
+{
+  "Place": {
+    "count": 274,
+    "mean": 6626,
+    "median": 6552,
+    "p95": 7633,
+    "min": 3652,
+    "max": 22664
+  },
+  "Cancel": {
+    "count": 255,
+    "mean": 5409,
+    "median": 5666,
+    "p95": 6205,
+    "min": 2895,
+    "max": 6258
+  },
+  "Claim": {
+    "count": 20,
+    "mean": 17725,
+    "median": 22746,
+    "p95": 26411,
+    "min": 2269,
+    "max": 26411
+  },
+  "Set mark": {
+    "count": 17,
+    "mean": 1131,
+    "median": 1192,
+    "p95": 1920,
+    "min": 385,
+    "max": 1920
+  },
+  "Market order": {
+    "count": 10,
+    "mean": 8460,
+    "median": 9306,
+    "p95": 9514,
+    "min": 1797,
+    "max": 9514
+  },
+  "_meta": {
+    "transactions": 192,
+    "at": "2026-12-03T05:30:46.925Z"
+  }
+}

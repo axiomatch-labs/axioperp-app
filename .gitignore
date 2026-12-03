@@ -1,0 +1,10 @@
+# Keys: never committed.
+maker.json
+judge*.json
+.dev.vars*
+.env*
+
+node_modules
+.wrangler
+# Built site (npm run build); deployed, not committed.
+demo/
