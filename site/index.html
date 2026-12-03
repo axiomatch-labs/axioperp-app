@@ -341,7 +341,20 @@ function fromInjected(p, name, icon) {
 function fromStandard(w) {
   return {
     name: w.name, icon: w.icon,
-    async connect() { const { accounts } = await w.features["standard:connect"].connect(); this.account = accounts[0]; this.publicKey = new PublicKey(accounts[0].address); },
+    async connect() {
+      const { accounts } = await w.features["standard:connect"].connect();
+      this.pick(accounts);
+      // The wallet reports when its account or network changes.
+      w.features["standard:events"]?.on("change", (e) => { if (e.accounts) { this.pick(e.accounts); showNetwork(); } });
+    },
+    // Prefer an account on devnet; remember whether there is one.
+    pick(accounts) {
+      const a = accounts.find((x) => x.chains?.includes("solana:devnet")) ?? accounts[0];
+      this.account = a;
+      this.publicKey = new PublicKey(a.address);
+      // Known only when the wallet lists its chains.
+      this.devnet = a.chains?.length ? a.chains.includes("solana:devnet") : null;
+    },
     async signTransaction(tx) {
       const [r] = await w.features["solana:signTransaction"].signTransaction({ transaction: tx.serialize({ requireAllSignatures: false, verifySignatures: false }), account: this.account, chain: "solana:devnet" });
       return Transaction.from(r.signedTransaction);
@@ -370,8 +383,11 @@ function renderWallets() {
     const el = document.createElement(o.url ? "a" : "button");
     el.className = "wallet-opt" + (o.url ? "" : " ready");
     if (o.url) { el.href = o.url; el.target = "_blank"; el.rel = "noopener"; }
-    const icon = o.icon ? `<img src="${o.icon}" alt="">` : `<span class="av">${o.name[0]}</span>`;
-    el.innerHTML = `${icon}<span>${o.name}</span><span class="tag ${o.url ? "get" : "ok"}">${o.url ? "Install ↗" : "Detected"}</span>`;
+    // Built with DOM calls: names and icons come from the wallets themselves.
+    const icon = o.icon ? Object.assign(document.createElement("img"), { src: o.icon, alt: "" }) : Object.assign(document.createElement("span"), { className: "av", textContent: o.name[0] });
+    const name = Object.assign(document.createElement("span"), { textContent: o.name });
+    const tag = Object.assign(document.createElement("span"), { className: `tag ${o.url ? "get" : "ok"}`, textContent: o.url ? "Install ↗" : "Detected" });
+    el.append(icon, name, tag);
     if (!o.url) el.onclick = guard(() => useWallet(o));
     list.append(el);
   }
@@ -387,11 +403,23 @@ async function useWallet(o, silent = false) {
   const a = owner.toBase58();
   $("connect").innerHTML = `<span class="chip"><span class="dot"></span><span class="mono">${a.slice(0, 4)}…${a.slice(-4)}</span><span style="opacity:.6">▾</span></span>`;
   $("connect").classList.add("ghost");
-  $("who").textContent = `${w.name} · devnet`;
+  showNetwork();
   $("onboard").disabled = false;
   if (!silent) toast(`Connected ${w.name}`, "ok");
   await refresh();
 }
+// What the page knows of the wallet's network, shown under the account.
+function showNetwork() {
+  if (!wallet) return;
+  if (wallet.devnet === false) {
+    $("who").textContent = `${wallet.name} · `;
+    $("who").append(Object.assign(document.createElement("span"), { className: "ask", textContent: "not on devnet" }));
+    toast(`${wallet.name} is not on Solana Devnet. Switch its network to Devnet (in MetaMask, turn on test networks first), then trade.`, "err");
+  } else {
+    $("who").textContent = `${wallet.name} · devnet`;
+  }
+}
+
 async function connect() {
   if (wallet) { $("acctMenu").classList.toggle("open"); return; }
   renderWallets();
@@ -425,6 +453,10 @@ window.addEventListener("load", () => {
 });
 
 async function sendTx(label, ixs) {
+  // Catch the two common setup problems before the wallet does: it would
+  // simulate against the wrong network and show only "reverted".
+  if (wallet.devnet === false) throw new Error(`${wallet.name} is on Solana Mainnet. Switch it to Devnet, then try again.`);
+  if ((await conn.getBalance(owner)) < 10_000) throw new Error("This wallet has no devnet SOL for fees: get some free at faucet.solana.com, then try again.");
   const units = 300_000 + Math.floor(Math.random() * 1000);
   const tx = new Transaction().add(ComputeBudgetProgram.setComputeUnitLimit({ units }), ...ixs);
   tx.feePayer = owner;
