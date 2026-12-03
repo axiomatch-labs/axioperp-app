@@ -18,8 +18,9 @@ export default {
       maker: key(env.MAKER_KEY),
       taker: key(env.TAKER_KEY),
       // A free RPC plan (1M requests a month): a tick every 20 s, the mark
-      // with it, and the sniper every 40-80 s, about 650k requests a month.
-      settings: { TICK: 20_000, ORACLE_EVERY: 20_000, SNIPE_MIN: 40_000, SNIPE_MAX: 80_000 },
+      // with it, and a random market order about once a minute: about 650k
+      // requests a month.
+      settings: { TICK: 20_000, ORACLE_EVERY: 20_000, SNIPE_EVERY: 60_000 },
     });
     ctx.waitUntil(bots.runFor(50_000).catch((e) => console.error("bots:", e?.message ?? e)));
   },

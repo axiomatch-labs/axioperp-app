@@ -43,6 +43,12 @@
   .mid { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 14px; margin: 4px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(0,0,0,0.25); }
   .mid .px { font: 700 18px "JetBrains Mono", monospace; }
   .book .foot { padding: 8px 14px 0; font-size: 11px; color: var(--dim); }
+  .tape { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+  .tape h2 { margin-bottom: 6px; }
+  .tape .row { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 2px 14px; font: 12px "JetBrains Mono", monospace; }
+  .tape .row span:not(:first-child) { text-align: right; }
+  .tape .row .t { color: var(--dim); }
+  .tape .row.new { animation: flash 1.2s; }
   .flash { animation: flash .6s; } @keyframes flash { from { background: rgba(139,92,246,0.25); } }
   /* Forms */
   .forms { display: flex; flex-direction: column; gap: 12px; }
@@ -117,6 +123,7 @@ __NAV__
       <div class="mid"><span class="px" id="midpx">–</span><span class="note" id="midsp"></span></div>
       <div class="bids" id="bids"></div>
       <div class="foot" id="bookfoot">Read live from the program</div>
+      <div class="tape"><h2>Recent trades</h2><div id="tape"><div class="empty">Loading…</div></div></div>
     </div>
 
     <div class="forms">
@@ -478,7 +485,6 @@ async function sendTx(label, ixs) {
   row.innerHTML = `<td>${label}${err ? ' <span class="ask">failed</span>' : ""}</td><td class="r"><span class="cu">${cu?.toLocaleString() ?? "–"}</span></td><td class="r"><a target="_blank" rel="noopener" href="https://explorer.solana.com/tx/${sig}?cluster=devnet">${sig.slice(0, 8)}… ↗</a></td>`;
   $("log").prepend(row);
   $("logEmpty").style.display = "none";
-  if (label.startsWith("Market") && cu) $("lastcu").innerHTML = `<span class="cu">${cu.toLocaleString()} CU</span>`;
   await refresh();
   if (err) throw new Error(JSON.stringify(err));
 }
@@ -581,6 +587,66 @@ $("onboard").onclick = guard(onboard);
 $("place").onclick = guard(place);
 $("take").onclick = guard(take);
 $("claim").onclick = guard(claim);
+// ---- Trades: the program's TAKE events, from the market's transactions ----
+// Event bytes: tag, market, margin, then side u8, size u64, filled u64,
+// notional u128, best bid u64, best ask u64.
+const trades = [];
+const ago = (t) => { const s = Math.max(0, Math.round(Date.now() / 1000 - t)); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m`; };
+function renderTrades(fresh = new Set()) {
+  if (!trades.length) { $("tape").innerHTML = `<div class="empty">No trades yet</div>`; return; }
+  $("tape").innerHTML = trades.slice(0, 8).map((t) => `<div class="row${fresh.has(t.sig) ? " new" : ""}"><span class="${t.side ? "ask" : "bid"}">${usd(t.price)}</span><span>${(t.lots * UNIT).toFixed(3)}</span><span class="t">${ago(t.time)}</span></div>`).join("");
+  const l = trades[0];
+  $("lastcu").innerHTML = `<span class="${l.side ? "ask" : "bid"}">${l.side ? "Sell" : "Buy"} ${(l.lots * UNIT).toFixed(2)}</span> <a class="cu" target="_blank" rel="noopener" href="https://explorer.solana.com/tx/${l.sig}?cluster=devnet">${l.cu.toLocaleString()} CU</a>`;
+}
+// One transaction's logs: its TAKE events that filled, and the program's
+// own compute units (the "consumed" line, as the CU page measures).
+function tradesIn(sig, logs, time) {
+  const out = [];
+  let cu = 0;
+  for (const l of logs ?? []) {
+    const m = l.match(/^Program (\w+) consumed (\d+) of/);
+    if (m && m[1] === CFG.program) cu = Number(m[2]);
+  }
+  for (const l of logs ?? []) {
+    if (!l.startsWith("Program data: ")) continue;
+    const b = Uint8Array.from(atob(l.slice(14)), (c) => c.charCodeAt(0));
+    if (b[0] !== 3 || b.length < 98) continue;
+    const v = new DataView(b.buffer);
+    const filled = Number(v.getBigUint64(74, true));
+    if (!filled) continue;
+    const notional = v.getBigUint64(82, true) + (v.getBigUint64(90, true) << 64n);
+    out.push({ sig, side: b[65], lots: filled, price: Math.round(Number(notional) / filled), cu, time });
+  }
+  return out;
+}
+function addTrades(list) {
+  const fresh = new Set();
+  for (const t of list) if (!trades.some((x) => x.sig === t.sig)) { trades.push(t); fresh.add(t.sig); }
+  trades.sort((a, b) => b.time - a.time);
+  trades.length = Math.min(trades.length, 50);
+  renderTrades(fresh);
+}
+// Live: the program's logs over the RPC websocket, one subscription per page.
+conn.onLogs(PROGRAM, (r) => { if (!r.err) addTrades(tradesIn(r.signature, r.logs, Date.now() / 1000)); }, "confirmed");
+// History: a few of the market's latest transactions, one at a time (the
+// public RPC limits transaction lookups).
+async function loadHistory() {
+  const sigs = (await conn.getSignaturesForAddress(MARKET, { limit: 25 })).filter((x) => !x.err);
+  let found = 0;
+  for (const x of sigs) {
+    if (found >= 4) break;
+    try {
+      const t = await conn.getTransaction(x.signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      const got = tradesIn(x.signature, t?.meta?.logMessages, t?.blockTime ?? x.blockTime);
+      if (got.length) { found += got.length; addTrades(got); }
+    } catch { break; }
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  if (!trades.length) renderTrades();
+}
+loadHistory().catch(() => renderTrades());
+setInterval(() => renderTrades(), 5_000);
+
 refreshMarket().catch(console.warn);
 setInterval(() => refreshMarket().catch(() => {}), 3000);
 setInterval(() => refreshAccount().catch(() => {}), 8000);

@@ -32,7 +32,7 @@ export const SETTINGS = {
   LEVELS: 10, // quotes a side
   STEP: 3, // cents between levels
   MOVE: 3, // rebuild once the ladder's middle is this far from the mark
-  SNIPE_MIN: 8_000, SNIPE_MAX: 20_000, // ms between sniper decisions
+  SNIPE_EVERY: 14_000, // mean ms between the sniper's random market orders
   EDGE: 2, // cents past the mark at which a quote is sniped
   MAX_POS: 5_000, // sniper position bound, in lots of 0.001 SOL
 };
@@ -87,7 +87,7 @@ export class Bots {
     Object.assign(this, { admin, maker, taker, log });
     this.mm = marginOf(maker.publicKey);
     this.tm = taker ? marginOf(taker.publicKey) : null;
-    this.hash = null; this.hashAt = 0; this.markAt = 0; this.snipeAt = Date.now() + rand(SETTINGS.SNIPE_MIN, SETTINGS.SNIPE_MAX);
+    this.hash = null; this.hashAt = 0; this.markAt = 0;
   }
 
   async blockhash() {
@@ -218,16 +218,20 @@ export class Bots {
   }
 
   // ---- Sniper --------------------------------------------------------------
+  // Each tick: a stale quote is taken at once; otherwise a random market
+  // order goes out with a chance that averages one per SNIPE_EVERY. A
+  // chance rather than a timer, because each Worker run starts afresh.
   async takerTick(st) {
-    if (!this.taker || !st.taker || Date.now() < this.snipeAt) return null;
-    this.snipeAt = Date.now() + rand(SETTINGS.SNIPE_MIN, SETTINGS.SNIPE_MAX);
+    if (!this.taker || !st.taker) return null;
     const { cents, bestBid, bestAsk } = st, pos = st.taker.pos;
     let side = null, why = "";
     if (bestAsk <= cents - SETTINGS.EDGE && pos < SETTINGS.MAX_POS) [side, why] = [LONG, `ask ${bestAsk} under mark ${cents}`];
     else if (bestBid >= cents + SETTINGS.EDGE && pos > -SETTINGS.MAX_POS) [side, why] = [SHORT, `bid ${bestBid} over mark ${cents}`];
-    else if (pos >= SETTINGS.MAX_POS) [side, why] = [SHORT, "trim long"];
-    else if (pos <= -SETTINGS.MAX_POS) [side, why] = [LONG, "trim short"];
-    else if (Math.random() < 0.6) [side, why] = [Math.random() < 0.5 ? LONG : SHORT, "noise"];
+    else if (Math.random() < Math.min(1, SETTINGS.TICK / SETTINGS.SNIPE_EVERY)) {
+      if (pos >= SETTINGS.MAX_POS) [side, why] = [SHORT, "trim long"];
+      else if (pos <= -SETTINGS.MAX_POS) [side, why] = [LONG, "trim short"];
+      else [side, why] = [Math.random() < 0.5 ? LONG : SHORT, "noise"];
+    }
     if (side === null) return null;
     const lots = Math.round(rand(50, 1200));
     const near = side === LONG ? bestAsk : bestBid;
