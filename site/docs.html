@@ -59,13 +59,11 @@ __NAV__
     <div class="group"><div class="group-title">Get started</div>
       <a href="#overview">Overview</a><a href="#quickstart">Quickstart</a></div>
     <div class="group"><div class="group-title">Order book</div>
-      <a href="#compare">Order books on Solana</a><a href="#crankless">Crankless</a><a href="#parallel">Built for parallel execution</a><a href="#market-orders">Market orders</a><a href="#staleness">Staleness resolution</a></div>
+      <a href="#compare">Order books on Solana</a><a href="#crankless">Crankless</a><a href="#parallel">Built for parallel execution</a><a href="#market-orders">Market orders</a></div>
     <div class="group"><div class="group-title">Risk</div>
       <a href="#liquidation">Liquidation</a><a href="#adl">Deleveraging</a><a href="#fairness">Fairness of deleveraging</a></div>
     <div class="group"><div class="group-title">Fees</div>
       <a href="#fees">Fees and parameters</a></div>
-    <div class="group"><div class="group-title">Research</div>
-      <a href="#papers">Our papers</a></div>
   </nav>
 
   <article>
@@ -73,11 +71,10 @@ __NAV__
       <div class="eyebrow">Get started</div>
       <h1>AxioPerp</h1>
       <p class="lead">A fully on-chain perpetuals order book on Solana: crankless, built for parallel execution, with market orders that cost almost nothing more as they fill more.</p>
-      <div class="cards quad">
+      <div class="cards">
         <a class="lcard" href="#crankless"><div class="k">No crank</div><div class="h">A trade completes in the taker&#39;s own transaction</div><div class="d">No event queue to drain, no crank to run.</div></a>
-        <a class="lcard" href="#parallel"><div class="k">Parallel execution</div><div class="h">Designed for declared state access</div><div class="d">What Solana's execution model requires of an order book.</div></a>
+        <a class="lcard" href="#parallel"><div class="k">Parallel execution</div><div class="h">Markets never lock each other</div><div class="d">Trades and liquidations in different markets run side by side.</div></a>
         <a class="lcard" href="#market-orders"><div class="k">Compute units</div><div class="h">10,578 CU across 300 prices</div><div class="d">32× less than the next best book.</div></a>
-        <a class="lcard" href="#staleness"><div class="k">Staleness</div><div class="h">Resolved, with optimal storage</div><div class="d">Proven correct; N+1 storage for N ticks, and no less is enough.</div></a>
       </div>
     </section>
 
@@ -105,7 +102,7 @@ __NAV__
         </tbody>
       </table></div>
       <h3>Market order of any depth</h3>
-      <p>The other four books visit every order they fill, so a market order costs O(N) in the orders it crosses. AxioPerp's costs O(log N) (<a href="https://github.com/axiomatch-labs/papers/blob/main/orderbook-plane-tree/orderbook-plane-tree.pdf" target="_blank" rel="noopener">plane tree paper</a>). This matters most in liquidation, which closes positions with a market order.</p>
+      <p>The other four books visit every order they fill, so a market order costs O(N) in the orders it crosses. AxioPerp's costs O(log N). This matters most in liquidation, which closes positions with a market order.</p>
       <h3>Crank</h3>
       <p>OpenBook v2 writes a record for every fill, and a separate crank transaction delivers it to the maker later. Phoenix perpetuals runs a crank to uncross its book.</p>
       <h3>Parallel execution among distinct books</h3>
@@ -121,21 +118,13 @@ __NAV__
     <section id="parallel">
       <div class="eyebrow">Order book</div>
       <h2>Built for parallel execution</h2>
-      <p>Solana runs transactions in parallel by having each one declare up front the state it will touch. On such a chain, a market order on a large enough book must cross prices it never touches, so the book necessarily carries staleness (<a href="https://github.com/axiomatch-labs/papers/blob/main/parallel-execution-order-book/parallel-execution-order-book.pdf" target="_blank" rel="noopener"><i>Order book design under parallel execution with static state access</i></a>). AxioPerp is designed around this from the start: it resolves staleness with its local and global clocks, instead of assuming it never happens.</p>
+      <p>Solana runs transactions in parallel when they write different accounts. No AxioPerp instruction in one market writes an account of another, so trades, cancels and liquidations in different markets never wait for each other. A crash that hits several markets at once is liquidated in all of them at once.</p>
     </section>
 
     <section id="market-orders">
       <div class="eyebrow">Order book</div>
       <h2>Market orders</h2>
-      <p>A market order's cost hardly grows with what it fills. Filling 300 orders costs 10,578 CU across 300 prices and 6,048 CU at a single price. The other books take 343,356 to 773,546 CU for the same order (<a href="cu.html">measurements</a>).</p>
-      <p>This is not tuning. If a sweep is to be sublinear with the least work, the book must be a plane tree (<a href="https://github.com/axiomatch-labs/papers/blob/main/orderbook-plane-tree/orderbook-plane-tree.pdf" target="_blank" rel="noopener"><i>Sublinear market order sweep in order book implies a plane tree structure</i></a>).</p>
-    </section>
-
-    <section id="staleness">
-      <div class="eyebrow">Order book</div>
-      <h2>Staleness resolution</h2>
-      <p>A sweep consumes whole ranges of prices without rewriting them. Whatever it consumed is recognized as consumed whenever it is read later, by an algorithm proven correct. It uses N+1 storage for N price ticks, and N is proven not to be enough (<a href="https://github.com/axiomatch-labs/papers/blob/main/resolution-of-staleness/resolution-of-staleness.pdf" target="_blank" rel="noopener"><i>Resolution of staleness in order book with sublinear market order sweep</i></a>).</p>
-      <p>Staleness never shows: the order book on the trade page is read through the program, which skips consumed state exactly as a sweep does.</p>
+      <p>A market order's cost hardly grows with what it fills. Filling 300 orders costs 10,578 CU across 300 prices and 6,048 CU at a single price. Phoenix v1 and Manifest take 343,356 to 442,322 CU for the same order, and OpenBook v2 cannot fill 300 orders in one market order at all. On every other book a large enough market order fails; on AxioPerp it never does (<a href="cu.html">measurements</a>).</p>
     </section>
 
     <section id="liquidation">
@@ -187,15 +176,6 @@ __NAV__
       </table></div>
     </section>
 
-    <section id="papers">
-      <div class="eyebrow">Research</div>
-      <h2>Our papers</h2>
-      <div class="cards">
-        <a class="lcard" href="https://github.com/axiomatch-labs/papers/blob/main/orderbook-plane-tree/orderbook-plane-tree.pdf" target="_blank" rel="noopener"><div class="k">Aug 2026</div><div class="h">Sublinear market order sweep in order book implies a plane tree structure</div></a>
-        <a class="lcard" href="https://github.com/axiomatch-labs/papers/blob/main/resolution-of-staleness/resolution-of-staleness.pdf" target="_blank" rel="noopener"><div class="k">Sep 2026</div><div class="h">Resolution of staleness in order book with sublinear market order sweep</div></a>
-        <a class="lcard" href="https://github.com/axiomatch-labs/papers/blob/main/parallel-execution-order-book/parallel-execution-order-book.pdf" target="_blank" rel="noopener"><div class="k">Dec 2026</div><div class="h">Order book design under parallel execution with static state access</div></a>
-      </div>
-    </section>
   </article>
 
   <aside class="toc"><div class="t">On this page</div><div id="toc"></div></aside>
