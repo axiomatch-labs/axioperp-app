@@ -62,6 +62,34 @@
   select.hidden { display: none; }
   .lower { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; margin-top: 12px; }
   @media (max-width: 900px) { .lower { grid-template-columns: 1fr; } }
+  /* Wallet picker */
+  .modal-bg { position: fixed; inset: 0; background: rgba(3,4,8,0.72); backdrop-filter: blur(6px); display: none; align-items: center; justify-content: center; z-index: 50; padding: 16px; }
+  .modal-bg.open { display: flex; }
+  .modal { width: 100%; max-width: 380px; background: #0d0f18; border: 1px solid var(--line); border-radius: 18px; padding: 20px; box-shadow: 0 30px 80px rgba(0,0,0,0.6); }
+  .modal h3 { margin: 0 0 4px; font-size: 18px; }
+  .modal .sub { color: var(--muted); font-size: 13px; margin: 0 0 16px; }
+  .modal-x { float: right; background: none; color: var(--muted); padding: 2px 6px; font-size: 18px; }
+  .wallet-opt { display: flex; align-items: center; gap: 12px; width: 100%; background: var(--panel); border: 1px solid var(--line); color: var(--fg); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; text-align: left; font-weight: 600; text-decoration: none !important; }
+  .wallet-opt:hover { border-color: rgba(139,92,246,0.6); background: var(--panel-2); filter: none; }
+  .wallet-opt img, .wallet-opt .av { width: 32px; height: 32px; border-radius: 9px; flex: none; }
+  .wallet-opt .av { display: grid; place-items: center; background: var(--panel-2); color: var(--muted); font-weight: 700; }
+  .wallet-opt .tag { margin-left: auto; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+  .wallet-opt .tag.ok { color: var(--green); background: rgba(34,197,94,0.12); }
+  .wallet-opt .tag.get { color: var(--muted); background: var(--panel-2); }
+  .modal .foot { color: var(--dim); font-size: 12px; margin-top: 10px; }
+  /* Connected chip */
+  .acct { position: relative; }
+  .chip { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .menu { position: absolute; left: 0; right: 0; top: calc(100% + 6px); background: #0d0f18; border: 1px solid var(--line); border-radius: 12px; padding: 6px; display: none; z-index: 20; }
+  .menu.open { display: block; }
+  .menu button { display: block; width: 100%; text-align: left; background: none; color: var(--fg); font-weight: 500; padding: 8px 10px; border-radius: 8px; }
+  .menu button:hover { background: var(--panel-2); filter: none; }
+  /* Toasts */
+  #toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 60; max-width: min(380px, calc(100vw - 32px)); }
+  .toast { background: #0d0f18; border: 1px solid var(--line); border-left: 3px solid var(--violet); border-radius: 10px; padding: 10px 12px; font-size: 13px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); animation: tin .2s ease-out; }
+  .toast.err { border-left-color: var(--red); } .toast.ok { border-left-color: var(--green); }
+  @keyframes tin { from { transform: translateY(8px); opacity: 0; } }
 </style>
 </head>
 <body>
@@ -94,7 +122,14 @@ __NAV__
     <div class="forms">
       <div class="card">
         <h2>Account</h2>
-        <button class="wide" id="connect">Connect wallet</button>
+        <div class="acct">
+          <button class="wide" id="connect">Connect wallet</button>
+          <div class="menu" id="acctMenu">
+            <button id="copyAddr">Copy address</button>
+            <button id="viewAddr">View in explorer ↗</button>
+            <button id="disconnect">Disconnect</button>
+          </div>
+        </div>
         <div class="note" id="who" style="margin:6px 0 2px; min-height: 18px"></div>
         <button class="wide ghost" id="onboard" disabled>Get 10,000 test USDC and deposit</button>
         <div style="margin-top: 10px">
@@ -136,6 +171,16 @@ __NAV__
   </div>
   <footer>AxioPerp · Solana devnet · test funds only</footer>
 </main>
+<div class="modal-bg" id="walletModal">
+  <div class="modal" role="dialog" aria-labelledby="wmTitle">
+    <button class="modal-x" id="wmClose" aria-label="Close">×</button>
+    <h3 id="wmTitle">Connect a wallet</h3>
+    <p class="sub">AxioPerp runs on Solana devnet with test funds.</p>
+    <div id="walletList"></div>
+    <div class="foot">Set your wallet's network to Devnet before trading.</div>
+  </div>
+</div>
+<div id="toasts"></div>
 <script type="module">
 const CFG = __CONFIG__;
 const W = solanaWeb3;
@@ -262,9 +307,122 @@ async function refreshMarket() {
   $("bookfoot").textContent = `Live from the program · ${new Date().toLocaleTimeString()}`;
 }
 
-// ---- Wallet --------------------------------------------------------------
+// ---- Toasts ----------------------------------------------------------------
+function toast(msg, kind = "") {
+  const t = document.createElement("div");
+  t.className = `toast ${kind}`;
+  t.textContent = msg;
+  $("toasts").append(t);
+  setTimeout(() => t.remove(), kind === "err" ? 7000 : 4000);
+}
+
+// ---- Wallets ---------------------------------------------------------------
+// Wallets are found two ways: the Wallet Standard (wallets register
+// themselves with the page) and the objects the common wallets inject.
 let wallet = null, owner = null, margin = null;
-function provider() { return window.phantom?.solana ?? window.solflare ?? window.backpack ?? window.solana ?? null; }
+const KNOWN = [
+  { name: "Phantom", url: "https://phantom.com/download", injected: () => window.phantom?.solana },
+  { name: "Solflare", url: "https://solflare.com/download", injected: () => window.solflare },
+  { name: "Backpack", url: "https://backpack.app/download", injected: () => window.backpack },
+];
+const standard = new Map();
+const api = { register: (...ws) => { for (const w of ws) if (w?.features?.["standard:connect"] && w?.features?.["solana:signTransaction"]) standard.set(w.name, w); renderWallets(); return () => {}; } };
+window.addEventListener("wallet-standard:register-wallet", (e) => { try { e.detail(api); } catch {} });
+window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api }));
+
+function fromInjected(p, name, icon) {
+  return {
+    name, icon,
+    async connect(opts) { const r = await p.connect(opts); this.publicKey = new PublicKey((r?.publicKey ?? p.publicKey).toString()); },
+    signTransaction: (tx) => p.signTransaction(tx),
+    async disconnect() { try { await p.disconnect?.(); } catch {} },
+  };
+}
+function fromStandard(w) {
+  return {
+    name: w.name, icon: w.icon,
+    async connect() { const { accounts } = await w.features["standard:connect"].connect(); this.account = accounts[0]; this.publicKey = new PublicKey(accounts[0].address); },
+    async signTransaction(tx) {
+      const [r] = await w.features["solana:signTransaction"].signTransaction({ transaction: tx.serialize({ requireAllSignatures: false, verifySignatures: false }), account: this.account, chain: "solana:devnet" });
+      return Transaction.from(r.signedTransaction);
+    },
+    async disconnect() { try { await w.features["standard:disconnect"]?.disconnect(); } catch {} },
+  };
+}
+// Installed wallets first, then the common ones to install.
+function walletOptions() {
+  const out = [], seen = new Set();
+  for (const k of KNOWN) {
+    const inj = k.injected(), std = standard.get(k.name);
+    if (inj || std) out.push({ name: k.name, icon: std?.icon, make: () => (inj ? fromInjected(inj, k.name, std?.icon) : fromStandard(std)) });
+    seen.add(k.name);
+  }
+  for (const [name, w] of standard) if (!seen.has(name)) { out.push({ name, icon: w.icon, make: () => fromStandard(w) }); seen.add(name); }
+  if (!out.length && window.solana?.signTransaction) out.push({ name: "Browser wallet", make: () => fromInjected(window.solana, "Browser wallet") });
+  for (const k of KNOWN) if (!out.some((o) => o.name === k.name)) out.push({ name: k.name, url: k.url });
+  return out;
+}
+function renderWallets() {
+  const list = $("walletList");
+  if (!list) return;
+  list.innerHTML = "";
+  for (const o of walletOptions()) {
+    const el = document.createElement(o.url ? "a" : "button");
+    el.className = "wallet-opt" + (o.url ? "" : " ready");
+    if (o.url) { el.href = o.url; el.target = "_blank"; el.rel = "noopener"; }
+    const icon = o.icon ? `<img src="${o.icon}" alt="">` : `<span class="av">${o.name[0]}</span>`;
+    el.innerHTML = `${icon}<span>${o.name}</span><span class="tag ${o.url ? "get" : "ok"}">${o.url ? "Install ↗" : "Detected"}</span>`;
+    if (!o.url) el.onclick = guard(() => useWallet(o));
+    list.append(el);
+  }
+}
+async function useWallet(o, silent = false) {
+  const w = o.make();
+  await w.connect(silent ? { onlyIfTrusted: true } : undefined);
+  wallet = w;
+  owner = w.publicKey;
+  margin = pda([enc.encode("margin"), owner.toBytes(), MINT.toBytes()]);
+  try { localStorage.setItem("axp.wallet", o.name); } catch {}
+  $("walletModal").classList.remove("open");
+  const a = owner.toBase58();
+  $("connect").innerHTML = `<span class="chip"><span class="dot"></span><span class="mono">${a.slice(0, 4)}…${a.slice(-4)}</span><span style="opacity:.6">▾</span></span>`;
+  $("connect").classList.add("ghost");
+  $("who").textContent = `${w.name} · devnet`;
+  $("onboard").disabled = false;
+  if (!silent) toast(`Connected ${w.name}`, "ok");
+  await refresh();
+}
+async function connect() {
+  if (wallet) { $("acctMenu").classList.toggle("open"); return; }
+  renderWallets();
+  $("walletModal").classList.add("open");
+}
+async function disconnect() {
+  await wallet?.disconnect();
+  wallet = owner = margin = null;
+  try { localStorage.removeItem("axp.wallet"); } catch {}
+  $("acctMenu").classList.remove("open");
+  $("connect").textContent = "Connect wallet";
+  $("connect").classList.remove("ghost");
+  $("who").textContent = "";
+  for (const id of ["onboard", "place", "take", "claim"]) $(id).disabled = true;
+  $("coll").textContent = $("pos").textContent = "–";
+  $("orders").innerHTML = `<tr><td colspan="4" class="empty">Connect a wallet to see your orders</td></tr>`;
+}
+$("wmClose").onclick = () => $("walletModal").classList.remove("open");
+$("walletModal").onclick = (e) => { if (e.target.id === "walletModal") e.target.classList.remove("open"); };
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("walletModal").classList.remove("open"); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".acct")) $("acctMenu").classList.remove("open"); });
+$("copyAddr").onclick = async () => { await navigator.clipboard?.writeText(owner.toBase58()); $("acctMenu").classList.remove("open"); toast("Address copied", "ok"); };
+$("viewAddr").onclick = () => { window.open(`https://explorer.solana.com/address/${owner.toBase58()}?cluster=devnet`, "_blank", "noopener"); $("acctMenu").classList.remove("open"); };
+$("disconnect").onclick = guard(disconnect);
+// Reconnect silently to the wallet used last time, if it still trusts the site.
+window.addEventListener("load", () => {
+  let last = null;
+  try { last = localStorage.getItem("axp.wallet"); } catch {}
+  const o = last && walletOptions().find((x) => x.name === last && x.make);
+  if (o) useWallet(o, true).catch(() => {});
+});
 
 async function sendTx(label, ixs) {
   const units = 300_000 + Math.floor(Math.random() * 1000);
@@ -316,18 +474,6 @@ async function refreshAccount() {
 async function refresh() { await refreshMarket(); await refreshAccount(); }
 const tail = (price) => [...pagesAround(price).map(rw), ro(MARK)];
 
-async function connect() {
-  wallet = provider();
-  if (!wallet) { alert("Install a Solana wallet (Phantom, Solflare or Backpack) and switch it to devnet."); return; }
-  await wallet.connect();
-  owner = new PublicKey(wallet.publicKey.toString());
-  margin = pda([enc.encode("margin"), owner.toBytes(), MINT.toBytes()]);
-  $("who").innerHTML = `Connected <span class="mono">${owner.toBase58().slice(0, 4)}…${owner.toBase58().slice(-4)}</span>`;
-  $("connect").textContent = "Connected";
-  $("onboard").disabled = false;
-  await refresh();
-}
-
 async function onboard() {
   const ata = pda([owner.toBytes(), TOKEN.toBytes(), MINT.toBytes()], ATA_PROGRAM);
   const ixs = [];
@@ -369,15 +515,25 @@ async function claim() {
     near = Number(v.getBigUint64(o + 32, true));
     ids.push(u64(v.getBigUint64(o + 32, true)), u64(v.getBigUint64(o + 40, true)), u32(v.getUint32(o + 48, true)));
   }
-  if (!ids.length) { alert("No open orders to claim."); return; }
+  if (!ids.length) { toast("No open orders to claim."); return; }
   await sendTx(`Claim ${ids.length / 3} order${ids.length > 3 ? "s" : ""}`, [
     ix([sg(owner, false), rw(margin), rw(MARKET), rw(margin), ...tail(near)], [u8(9), u8(ids.length / 3), ...ids])]);
+}
+// Wallet and program errors, in words.
+function niceError(err) {
+  const m = String(err?.message ?? err);
+  if (/reject|denied|cancel/i.test(m)) return "Request cancelled in the wallet.";
+  if (/custom program error: 0x5\b|"Custom":5\b/.test(m)) return "That price crosses the book: use a market order, or a price on your side of the spread.";
+  if (/custom program error: 0x68|"Custom":104/.test(m)) return "Not enough margin for this order.";
+  if (/insufficient|0x1\b/i.test(m)) return "Not enough devnet SOL for fees: get some at faucet.solana.com.";
+  if (/blockhash|not confirmed|timeout/i.test(m)) return "The network was slow: please try again.";
+  return m.length > 160 ? m.slice(0, 160) + "…" : m;
 }
 function guard(f) {
   return async (e) => {
     const b = e?.currentTarget;
     if (b) b.disabled = true;
-    try { await f(); } catch (err) { console.error(err); alert(err.message ?? String(err)); }
+    try { await f(); } catch (err) { console.error(err); toast(niceError(err), "err"); }
     finally { if (b) b.disabled = false; }
   };
 }

@@ -26,6 +26,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 page.on("dialog", async (d) => { console.log("dialog:", d.message()); await d.dismiss(); });
 page.on("pageerror", (e) => console.log("page error:", e.message));
+page.on("console", (m) => { if (m.type() === "error") console.log("console error:", m.text().slice(0, 300)); });
 await page.addInitScript((secret) => {
   window.addEventListener("load", () => {
     const kp = solanaWeb3.Keypair.fromSecretKey(Uint8Array.from(secret));
@@ -50,11 +51,15 @@ const server = createServer((req, res) => {
 await page.goto(process.env.PAGE_URL ?? "http://127.0.0.1:8765/");
 await page.waitForTimeout(1500);
 const click = async (id, wait = Number(process.env.WAIT ?? 4000)) => { await page.click(`#${id}`); await page.waitForTimeout(wait); };
-await click("connect", 1500);
+await click("connect", 500);
+// The wallet picker: the stand-in wallet shows as a detected browser wallet.
+await page.click(".wallet-opt.ready");
+await page.waitForTimeout(1500);
 await click("onboard", 6000);
 await page.fill("#lprice", process.env.LPRICE ?? "70.00");
 await page.fill("#lsize", "0.20");
 await click("place");
+
 await page.click(`.mode button[data-mode="market"]`);
 await page.click(`.seg[data-for="mside"] button[data-v="0"]`);
 await page.fill("#msize", "0.30");
