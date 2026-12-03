@@ -338,6 +338,7 @@ function fromInjected(p, name, icon) {
     async disconnect() { try { await p.disconnect?.(); } catch {} },
   };
 }
+const DEVNET = ["solana:devnet", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"];
 function fromStandard(w) {
   return {
     name: w.name, icon: w.icon,
@@ -347,16 +348,19 @@ function fromStandard(w) {
       // The wallet reports when its account or network changes.
       w.features["standard:events"]?.on("change", (e) => { if (e.accounts) { this.pick(e.accounts); showNetwork(); } });
     },
-    // Prefer an account on devnet; remember whether there is one.
+    // Prefer an account on devnet; remember whether there is one. Wallets
+    // name devnet either way: the alias, or its genesis-hash form (MetaMask).
     pick(accounts) {
-      const a = accounts.find((x) => x.chains?.includes("solana:devnet")) ?? accounts[0];
+      const dev = (x) => x.chains?.find((c) => DEVNET.includes(c));
+      const a = accounts.find(dev) ?? accounts[0];
       this.account = a;
+      this.chain = dev(a) ?? "solana:devnet";
       this.publicKey = new PublicKey(a.address);
       // Known only when the wallet lists its chains.
-      this.devnet = a.chains?.length ? a.chains.includes("solana:devnet") : null;
+      this.devnet = a.chains?.length ? !!dev(a) : null;
     },
     async signTransaction(tx) {
-      const [r] = await w.features["solana:signTransaction"].signTransaction({ transaction: tx.serialize({ requireAllSignatures: false, verifySignatures: false }), account: this.account, chain: "solana:devnet" });
+      const [r] = await w.features["solana:signTransaction"].signTransaction({ transaction: tx.serialize({ requireAllSignatures: false, verifySignatures: false }), account: this.account, chain: this.chain });
       return Transaction.from(r.signedTransaction);
     },
     async disconnect() { try { await w.features["standard:disconnect"]?.disconnect(); } catch {} },
@@ -414,7 +418,7 @@ function showNetwork() {
   if (wallet.devnet === false) {
     $("who").textContent = `${wallet.name} · `;
     $("who").append(Object.assign(document.createElement("span"), { className: "ask", textContent: "not on devnet" }));
-    toast(`${wallet.name} is not on Solana Devnet. Switch its network to Devnet (in MetaMask, turn on test networks first), then trade.`, "err");
+    toast(`${wallet.name} is not on Solana Devnet. Switch its network to Devnet, then trade. MetaMask supports Solana Devnet only in its browser extension, not on mobile; Phantom (Settings → Developer settings → Testnet mode) works everywhere.`, "err");
   } else {
     $("who").textContent = `${wallet.name} · devnet`;
   }
