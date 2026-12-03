@@ -25,6 +25,7 @@ export function configure(cfg) {
 const PYTH = new PublicKey("7UVimffxr9ow1uXYxsr4LHAcV58mLzhmwaeKvJ1pjLiE");
 const LONG = 0, SHORT = 1, MARK_SCALE = 1_000_000n;
 
+// Defaults for a local run; the Worker slows the tick to fit a free RPC plan.
 export const SETTINGS = {
   TICK: 3_000, // ms between market-maker ticks
   ORACLE_EVERY: 15_000, // ms between mark updates
@@ -79,8 +80,9 @@ function parseMargin(d) {
 }
 
 export class Bots {
-  constructor({ cfg, rpc, admin, maker, taker, log = console.log }) {
+  constructor({ cfg, rpc, admin, maker, taker, settings = {}, log = console.log }) {
     configure(cfg);
+    Object.assign(SETTINGS, settings);
     this.conn = new Connection(rpc, { commitment: "confirmed", disableRetryOnRateLimit: true });
     Object.assign(this, { admin, maker, taker, log });
     this.mm = marginOf(maker.publicKey);
@@ -89,7 +91,7 @@ export class Bots {
   }
 
   async blockhash() {
-    if (Date.now() - this.hashAt > 30_000) {
+    if (Date.now() - this.hashAt > 45_000) {
       this.hash = (await retry(() => this.conn.getLatestBlockhash("confirmed"))).blockhash;
       this.hashAt = Date.now();
     }
@@ -105,8 +107,8 @@ export class Bots {
       tx.sign(...signers);
       try {
         const sig = await retry(() => this.conn.sendRawTransaction(tx.serialize()));
-        for (let i = 0; i < 30; i++) {
-          await sleep(600);
+        for (let i = 0; i < 15; i++) {
+          await sleep(i === 0 ? 1_500 : 1_000);
           const st = (await retry(() => this.conn.getSignatureStatuses([sig]))).value[0];
           if (st?.err) throw new Error(`failed: ${JSON.stringify(st.err)}`);
           if (st?.confirmationStatus === "confirmed" || st?.confirmationStatus === "finalized") return sig;
@@ -134,9 +136,16 @@ export class Bots {
     };
   }
 
-  async oracle(cents) {
-    await this.send([ix([sg(this.admin.publicKey, false), ro(MARKET), rw(MARK)], [u8(11), u128(BigInt(cents) * MARK_SCALE)])], [this.admin], 20_000);
+  // The mark update, when due: it goes into the maker's next transaction
+  // (both keys sign it), so it costs no transaction of its own.
+  markIx(cents) {
+    if (Date.now() - this.markAt < SETTINGS.ORACLE_EVERY) return [];
     this.markAt = Date.now();
+    return [ix([sg(this.admin.publicKey, false), ro(MARKET), rw(MARK)], [u8(11), u128(BigInt(cents) * MARK_SCALE)])];
+  }
+  withMark(ixs, cents) {
+    const m = this.markIx(cents);
+    return [[...m, ...ixs], m.length ? [this.maker, this.admin] : [this.maker]];
   }
 
   // ---- Market maker --------------------------------------------------------
@@ -172,8 +181,8 @@ export class Bots {
       fresh.push(this.place(SHORT, this.levelPrice(SHORT, i, cents, top), sizeAt(i), cents));
     }
     // Old ladder out and the nearest quotes in, together; then the rest.
-    const first = [...(orders.length ? [this.cancelMany(orders.map((o) => o.slot), cents)] : []), ...fresh.slice(0, 8)];
-    await this.send(first, [this.maker]);
+    const [first, signers] = this.withMark([...(orders.length ? [this.cancelMany(orders.map((o) => o.slot), cents)] : []), ...fresh.slice(0, 8)], cents);
+    await this.send(first, signers);
     for (let i = 8; i < fresh.length; i += 6) await this.send(fresh.slice(i, i + 6), [this.maker]);
     return `rebuilt ${SETTINGS.LEVELS}x2 around ${cents}`;
   }
@@ -195,7 +204,8 @@ export class Bots {
         add.push(this.place(side, price, sizeAt(i), cents));
       }
     }
-    await this.send([this.cancelMany(out, cents), ...add], [this.maker]);
+    const [ixs, signers] = this.withMark([this.cancelMany(out, cents), ...add], cents);
+    await this.send(ixs, signers);
     return `churned ${out.length}`;
   }
 
@@ -232,7 +242,6 @@ export class Bots {
       const t0 = Date.now();
       try {
         const st = await this.state();
-        if (Date.now() - this.markAt >= SETTINGS.ORACLE_EVERY) await this.oracle(st.cents);
         const m = await this.makerTick(st);
         const t = await this.takerTick(st).catch((e) => `sniper: ${String(e?.message ?? e).slice(0, 120)}`);
         this.log(`mark ${(st.cents / 100).toFixed(2)} book ${st.bestBid}/${st.bestAsk} | ${m}${t ? ` | ${t}` : ""}`);
