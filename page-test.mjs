@@ -36,6 +36,9 @@ await page.addInitScript((secret) => {
       signTransaction: async (tx) => { tx.partialSign(kp); return tx; },
     };
   });
+  // Every transaction the page sends, with its compute units.
+  window.__txs = [];
+  window.addEventListener("axp:tx", (e) => window.__txs.push(e.detail));
 }, [...judge.secretKey]);
 // Served over http: a file:// page may not call a local RPC.
 const { createServer } = await import("node:http");
@@ -44,7 +47,7 @@ const server = createServer((req, res) => {
   const name = (req.url.split("?")[0].replace(/^\//, "") || "index.html").replace(/[^\w.-]/g, "");
   try {
     const body = readFileSync(fileURLToPath(new URL(`./demo/${name}`, import.meta.url)));
-    res.writeHead(200, { "content-type": name.endsWith(".css") ? "text/css" : "text/html" });
+    res.writeHead(200, { "content-type": name.endsWith(".css") ? "text/css" : name.endsWith(".js") ? "text/javascript" : "text/html" });
     res.end(body);
   } catch { res.writeHead(404); res.end(); }
 }).listen(8765);
@@ -59,7 +62,6 @@ await click("onboard", 6000);
 await page.fill("#lprice", process.env.LPRICE ?? "70.00");
 await page.fill("#lsize", "0.20");
 await click("place");
-
 await page.click(`.mode button[data-mode="market"]`);
 await page.click(`.seg[data-for="mside"] button[data-v="0"]`);
 await page.fill("#msize", "0.30");
@@ -68,12 +70,24 @@ await page.click(`.seg[data-for="mside"] button[data-v="1"]`);
 await page.fill("#msize", "0.10");
 await click("take");
 await click("claim");
-const cancel = await page.$("#orders button[data-c]");
-if (cancel) { await cancel.click(); await page.waitForTimeout(4000); }
-const log = await page.$$eval("#log tr", (rows) => rows.map((r) => [...r.children].map((c) => c.textContent).join(" | ")));
-console.log(log.reverse().join("\n"));
-console.log("collateral", await page.textContent("#coll"), "position", await page.textContent("#pos"));
+const show = (txs) => txs.map((t) => `${t.label} | ${t.cu?.toLocaleString()} CU${t.err ? " | FAILED" : ""}`).join("\n");
+console.log(show(await page.evaluate(() => window.__txs)));
+console.log("trade page: collateral", await page.textContent("#coll"), "| position", await page.textContent("#pos"), "| uPnL", await page.textContent("#upnl"));
 console.log("book asks", await page.$$eval("#asks .lvl", (r) => r.length), "bids", await page.$$eval("#bids .lvl", (r) => r.length), "|", await page.textContent("#bookfoot"));
 await page.screenshot({ path: process.env.SHOT ?? "/tmp/trade.png", fullPage: true });
+
+// Portfolio: reconnects to the same wallet, shows the position, the order,
+// and the history; the order is cancelled there.
+await page.goto((process.env.PAGE_URL ?? "http://127.0.0.1:8765/").replace(/\/?$/, "/") + "portfolio.html");
+await page.waitForTimeout(6000);
+console.log("portfolio:", ["equity", "coll", "upnl", "used"].map((x) => x), await Promise.all(["equity", "coll", "upnl", "used"].map((x) => page.textContent("#" + x))));
+console.log("position:", await page.$$eval("#positions tr", (r) => r.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join(" || ")));
+console.log("orders:", await page.$$eval("#orders tr", (r) => r.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join(" || ")));
+const cancel = await page.$("#orders button[data-i]");
+if (cancel) { await cancel.click(); await page.waitForTimeout(6000); }
+console.log(show(await page.evaluate(() => window.__txs)));
+await page.waitForTimeout(8000);
+console.log("history:", await page.$$eval("#history tr", (r) => r.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join(" || ")));
+await page.screenshot({ path: (process.env.SHOT ?? "/tmp/trade.png").replace(".png", "-portfolio.png"), fullPage: true });
 await browser.close();
 server.close();

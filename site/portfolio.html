@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AxioPerp · Portfolio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/@solana/web3.js@1.98.0/lib/index.iife.min.js"></script>
+<script type="module">
+  // The library expects Node's Buffer; browsers have none.
+  import { Buffer } from "https://esm.sh/buffer@6.0.3";
+  window.Buffer = Buffer;
+</script>
+<style>
+  main { max-width: 1120px; }
+  .head { display: flex; justify-content: space-between; align-items: end; flex-wrap: wrap; gap: 12px; margin: 8px 0 16px; }
+  .head h1 { font-size: 28px; letter-spacing: -0.02em; margin: 0; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 12px; }
+  @media (max-width: 860px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .tile .v { font: 700 22px "JetBrains Mono", monospace; }
+  .tile .s { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  section { margin-top: 12px; }
+  .card h2 { display: flex; justify-content: space-between; align-items: center; }
+  td.num, th.num { text-align: right; font-family: "JetBrains Mono", monospace; }
+  .bid { color: var(--green); } .ask { color: var(--red); }
+  .connect-cta { text-align: center; padding: 48px 16px; }
+  .connect-cta p { color: var(--muted); margin: 0 0 16px; }
+</style>
+</head>
+<body>
+__NAV__
+<main>
+  <div class="head">
+    <h1>Portfolio</h1>
+    <span class="note" id="updated"></span>
+  </div>
+
+  <div class="card connect-cta" id="cta">
+    <p>Connect a wallet to see your positions, orders and history.</p>
+    <button id="ctaConnect">Connect wallet</button>
+  </div>
+
+  <div id="body" style="display:none">
+    <div class="tiles">
+      <div class="card tile"><label>Equity</label><div class="v" id="equity">–</div><div class="s">collateral + unrealized P&amp;L</div></div>
+      <div class="card tile"><label>Collateral</label><div class="v" id="coll">–</div><div class="s">USDC, after realized P&amp;L and fees</div></div>
+      <div class="card tile"><label>Unrealized P&amp;L</label><div class="v" id="upnl">–</div><div class="s" id="upnlPct">at the mark</div></div>
+      <div class="card tile"><label>Margin used</label><div class="v" id="used">–</div><div class="s" id="usedOf">of equity</div></div>
+    </div>
+
+    <section class="card">
+      <h2>Position</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Market</th><th class="num">Size</th><th class="num">Entry</th><th class="num">Mark</th><th class="num">Unrealized P&amp;L</th><th class="num">Liq. price ≈</th></tr></thead>
+        <tbody id="positions"></tbody>
+      </table></div>
+    </section>
+
+    <section class="card">
+      <h2>Open orders <button class="ghost sm" id="claimAll">Claim all fills</button></h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Side</th><th class="num">Price</th><th class="num">Size</th><th class="num">Value</th><th></th></tr></thead>
+        <tbody id="orders"></tbody>
+      </table></div>
+      <p class="note" style="margin:8px 0 0">Your limit orders still on the book, and filled ones not yet claimed. Claiming books fills into your position.</p>
+    </section>
+
+    <section class="card">
+      <h2>History</h2>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Time</th><th>Action</th><th>Details</th><th class="num">Compute units</th></tr></thead>
+        <tbody id="history"><tr><td colspan="4" class="empty">Loading…</td></tr></tbody>
+      </table></div>
+    </section>
+  </div>
+  <footer>AxioPerp · Solana devnet · test funds only</footer>
+</main>
+<script>window.CFG = __CONFIG__;</script>
+<script type="module">
+import { CFG, conn, MARKET, UNIT, $, usd, money, guard, acct, onAccount, openWallets, sendTx, parseMargin, positionView, readMark, cancelIx, claimIx, IMR, QUOTE } from "./app.js";
+
+$("ctaConnect").onclick = () => openWallets();
+let mark = 0, orders = [];
+
+async function refresh() {
+  const on = !!acct.margin;
+  $("cta").style.display = on ? "none" : "";
+  $("body").style.display = on ? "" : "none";
+  if (!on) return;
+  const [a, mk] = await Promise.all([conn.getAccountInfo(acct.margin), readMark()]);
+  mark = mk;
+  if (!a) {
+    $("positions").innerHTML = `<tr><td colspan="6" class="empty">No account yet: get test USDC on the <a href="index.html">Trade</a> page.</td></tr>`;
+    $("orders").innerHTML = `<tr><td colspan="5" class="empty">No open orders</td></tr>`;
+    return;
+  }
+  const m = parseMargin(a.data);
+  orders = m.orders;
+  let upnl = 0, notional = 0;
+  const rows = m.positions.map((p) => {
+    const v = positionView(p, mark, m.collateral);
+    upnl += v.upnl; notional += v.notional;
+    const pct = (v.upnl / (v.entryCents * v.n * QUOTE)) * 100;
+    return `<tr><td>SOL-PERP</td><td class="num ${v.long ? "bid" : "ask"}">${v.long ? "+" : "−"}${(v.n * UNIT).toFixed(3)} SOL</td><td class="num">${usd(v.entryCents)}</td><td class="num">${usd(mark)}</td>
+      <td class="num ${v.upnl >= 0 ? "bid" : "ask"}">${money(v.upnl)} <span class="note">(${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)</span></td><td class="num">${v.liqCents ? usd(v.liqCents) : "–"}</td></tr>`;
+  });
+  $("positions").innerHTML = rows.join("") || `<tr><td colspan="6" class="empty">No position</td></tr>`;
+  const equity = m.collateral + upnl;
+  const used = notional * IMR + m.reserved;
+  $("equity").textContent = money(equity);
+  $("coll").textContent = money(m.collateral);
+  $("upnl").innerHTML = `<span class="${upnl >= 0 ? "bid" : "ask"}">${money(upnl)}</span>`;
+  $("used").textContent = money(used);
+  $("usedOf").textContent = equity > 0 ? `${((used / equity) * 100).toFixed(1)}% of equity` : "of equity";
+  $("orders").innerHTML = orders.map((o, i) => `<tr><td class="${o.side ? "ask" : "bid"}">${o.side ? "Sell" : "Buy"}</td><td class="num">${usd(o.price)}</td><td class="num">${(o.size * UNIT).toFixed(3)} SOL</td>
+    <td class="num">${money(o.size * o.price * QUOTE)}</td><td class="num"><button class="ghost sm" data-i="${i}">Cancel</button></td></tr>`).join("")
+    || `<tr><td colspan="5" class="empty">No open orders</td></tr>`;
+  for (const b of $("orders").querySelectorAll("button[data-i]")) {
+    const o = orders[Number(b.dataset.i)];
+    b.onclick = guard(() => sendTx(`Cancelled ${o.side ? "sell" : "buy"} @ ${usd(o.price)}`, [cancelIx(o)]));
+  }
+  $("claimAll").disabled = !orders.length;
+  $("updated").textContent = `Updated ${new Date().toLocaleTimeString()}`;
+}
+$("claimAll").onclick = guard(() => sendTx(`Claimed ${orders.length} order${orders.length > 1 ? "s" : ""}`, [claimIx(orders)]));
+
+// ---- History: this account's transactions, described from the program's
+// events (place, cancel, take, claim) and instructions.
+const NAMES = { 3: "Open account", 4: "Deposit", 5: "Withdraw", 6: "Place", 7: "Cancel", 8: "Market order", 9: "Claim", 10: "Liquidation", 12: "Test USDC", 14: "Cancel" };
+function describe(t) {
+  const keys = t.transaction.message.staticAccountKeys.map((k) => k.toBase58());
+  const tags = t.transaction.message.compiledInstructions.filter((c) => keys[c.programIdIndex] === CFG.program).map((c) => c.data[0]);
+  const mine = acct.margin.toBase58();
+  const parts = [];
+  for (const l of t.meta?.logMessages ?? []) {
+    if (!l.startsWith("Program data: ")) continue;
+    const b = Uint8Array.from(atob(l.slice(14)), (c) => c.charCodeAt(0));
+    const v = new DataView(b.buffer);
+    const margin = new solanaWeb3.PublicKey(b.slice(33, 65)).toBase58();
+    if (margin !== mine) continue;
+    const u = (o) => Number(v.getBigUint64(o, true));
+    if (b[0] === 1) parts.push(`${b[85] ? "Sell" : "Buy"} ${(u(86) * UNIT).toFixed(3)} @ ${usd(u(65))}`);
+    // A batch cancel's event carries a count and totals instead of one order.
+    if (b[0] === 2 && b.length === 98) parts.push(`${b[65]} orders, ${(u(66) * UNIT).toFixed(3)} SOL removed`);
+    else if (b[0] === 2) parts.push(`@ ${usd(u(65))}: ${(u(85) * UNIT).toFixed(3)} removed${u(93) ? `, ${(u(93) * UNIT).toFixed(3)} filled booked` : ""}`);
+    if (b[0] === 3) { const f = u(74); parts.push(`${b[65] ? "Sell" : "Buy"} ${(f * UNIT).toFixed(3)} SOL${f ? ` @ ${usd(Math.round(Number(v.getBigUint64(82, true)) / f))}` : " (nothing filled)"}`); }
+    if (b[0] === 4) parts.push(`${b[65]} order${b[65] === 1 ? "" : "s"}, ${(u(66) * UNIT).toFixed(3)} SOL booked`);
+  }
+  const action = [...new Set(tags.map((x) => NAMES[x] ?? `#${x}`))].join(" + ") || "Transaction";
+  return { action, details: parts.join("; ") };
+}
+let historyFor = null;
+async function loadHistory() {
+  if (!acct.margin) return;
+  const key = acct.margin.toBase58();
+  if (historyFor === key) return;
+  historyFor = key;
+  const sigs = (await conn.getSignaturesForAddress(acct.margin, { limit: 15 })).filter((x) => !x.err);
+  const rows = [];
+  // One at a time: the public RPC limits transaction lookups.
+  for (const x of sigs) {
+    try {
+      const t = await conn.getTransaction(x.signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      if (!t) continue;
+      const d = describe(t);
+      rows.push(`<tr><td class="note">${new Date((t.blockTime ?? x.blockTime) * 1000).toLocaleString()}</td><td>${d.action}</td><td class="note">${d.details}</td>
+        <td class="num"><a class="cu" target="_blank" rel="noopener" href="https://explorer.solana.com/tx/${x.signature}?cluster=devnet">${t.meta.computeUnitsConsumed.toLocaleString()} ↗</a></td></tr>`);
+      $("history").innerHTML = rows.join("");
+    } catch { break; }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  if (!rows.length) $("history").innerHTML = `<tr><td colspan="4" class="empty">No transactions yet</td></tr>`;
+}
+
+onAccount(() => { historyFor = null; refresh().catch(console.warn); loadHistory().catch(console.warn); });
+window.addEventListener("axp:tx", () => { historyFor = null; setTimeout(() => loadHistory().catch(() => {}), 1500); });
+refresh().catch(console.warn);
+setInterval(() => refresh().catch(() => {}), 5000);
+</script>
+</body>
+</html>

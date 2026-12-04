@@ -18,11 +18,15 @@ const hint = await (async () => {
     return Number(d.readBigUInt64LE(192));
   } catch { return 7000; }
 })();
-const pages = [["index.html", "Trade"], ["docs.html", "Docs"], ["cu.html", "CU"]];
+const pages = [["index.html", "Trade"], ["portfolio.html", "Portfolio"], ["docs.html", "Docs"], ["cu.html", "CU"]];
+// Pages with a wallet: the top bar carries the connect button and its menu.
+const walletPages = new Set(["index.html", "portfolio.html"]);
 const nav = (me) => `<header class="nav"><div class="nav-in">
   <a class="brand" href="index.html"><div class="logo"></div><div class="word">AxioPerp</div></a>
   <nav class="tabs">${pages.map(([f, t]) => `<a href="${f}"${f === me ? ' class="on"' : ""}>${t}</a>`).join("")}</nav>
-  <div class="right"><span class="pill"><span class="live"></span><b>Solana devnet</b></span><span class="pill">SOL-PERP</span></div>
+  <div class="right"><span class="pill"><span class="live"></span><b>Solana devnet</b></span>${walletPages.has(me) ? `
+    <div class="acct"><button id="connect" class="sm">Connect wallet</button><div class="who" id="who"></div>
+      <div class="menu" id="acctMenu"><button id="copyAddr">Copy address</button><button id="viewAddr">View in explorer ↗</button><button id="disconnect">Disconnect</button></div></div>` : `<span class="pill">SOL-PERP</span>`}</div>
 </div></header>`;
 mkdirSync(at("./demo/"), { recursive: true });
 for (const f of readdirSync(at("./site/"))) {
