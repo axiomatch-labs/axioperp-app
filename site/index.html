@@ -62,6 +62,15 @@
   .seg button.on.sell { background: rgba(244,63,94,0.16); color: var(--red); box-shadow: inset 0 0 0 1px rgba(244,63,94,0.4); }
   .mode { display: flex; gap: 16px; margin-bottom: 10px; }
   .mode button { background: none; padding: 2px 0; border-radius: 0; color: var(--muted); border-bottom: 2px solid transparent; }
+  .lev { margin: 2px 0 10px; }
+  .lev .top { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .lev .top b { color: var(--fg); font: 600 13px "JetBrains Mono", monospace; }
+  .lev input[type=range] { width: 100%; accent-color: var(--violet); }
+  .lev .ticks { position: relative; height: 14px; font-size: 11px; color: var(--muted); margin: 0 8px; }
+  .lev .ticks span { position: absolute; transform: translateX(-50%); cursor: pointer; }
+  .preview { font-size: 12px; margin: 6px 0 10px; }
+  .preview .stat { padding: 2px 0; }
+  .preview .warn { color: var(--red); }
   .mode button.on { color: var(--fg); border-bottom-color: var(--violet); }
   .field { display: flex; align-items: center; justify-content: space-between; background: rgba(0,0,0,0.3); border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; margin-bottom: 10px; }
   .field label { color: var(--muted); font-size: 13px; }
@@ -118,6 +127,15 @@ __NAV__
           <div class="seg" data-for="lside"><button class="buy on" data-v="0">Buy</button><button class="sell" data-v="1">Sell</button></div>
           <div class="field"><label>Price</label><div><input id="lprice" type="number" step="0.01"><span class="unit">USD</span></div></div>
           <div class="field"><label>Size</label><div><input id="lsize" type="number" step="0.01" value="0.10"><span class="unit">SOL</span></div></div>
+          <div id="levBox">
+          <div class="lev">
+            <div class="top"><span>Leverage</span><b id="levv">5×</b></div>
+            <input id="lev" type="range" min="1" max="10" step="1" value="5">
+            <div class="ticks"><span data-x="1">1×</span><span data-x="2">2×</span><span data-x="3">3×</span><span data-x="5">5×</span><span data-x="10">10×</span></div>
+          </div>
+          <div class="field"><label>Margin</label><div><input id="margin" type="number" step="1" min="0"><span class="unit">USDC</span></div></div>
+          <div class="preview" id="preview"></div>
+        </div>
           <button class="wide" id="place" disabled>Place limit order</button>
         </div>
         <div id="marketForm" style="display:none">
@@ -147,7 +165,7 @@ __NAV__
 <script>window.CFG = __CONFIG__;</script>
 <script type="module">
 import { CFG, conn, PublicKey, TransactionMessage, VersionedTransaction, TransactionInstruction, SystemProgram, PROGRAM, MARKET, MARK, MINT, POOL, FAUCET, ADMIN, TOKEN, ATA_PROGRAM,
-  UNIT, u8, u64, ro, rw, sg, ix, pda, pageOf, pageIdx, tail, $, usd, money, toast, guard, acct, onAccount, sendTx, readLive, positionView, claimIx } from "./app.js";
+  UNIT, u8, u64, ro, rw, sg, ix, pda, pageOf, pageIdx, tail, $, usd, money, toast, guard, acct, onAccount, sendTx, readLive, positionView, claimIx, IMR, QUOTE } from "./app.js";
 // ---- UI toggles -----------------------------------------------------------
 for (const seg of document.querySelectorAll(".seg")) {
   for (const b of seg.querySelectorAll("button")) {
@@ -159,8 +177,63 @@ for (const b of document.querySelectorAll(".mode button")) {
     document.querySelectorAll(".mode button").forEach((x) => x.classList.toggle("on", x === b));
     $("limitForm").style.display = b.dataset.mode === "limit" ? "" : "none";
     $("marketForm").style.display = b.dataset.mode === "market" ? "" : "none";
+    const f = $(b.dataset.mode + "Form");
+    f.insertBefore($("levBox"), f.querySelector("button.wide"));
+    sizeFromMargin();
   };
 }
+
+// ---- Leverage: margin × leverage = notional. Margin is shared across all
+// positions (cross margin), so the account's leverage is the average:
+// total notional over equity, at most 1 / initial margin.
+const MAXLEV = Math.round(1 / IMR);
+$("lev").max = MAXLEV;
+let live = null; // the account as it stands, from readLive
+const market = () => $("marketForm").style.display !== "none";
+const sizeEl = () => $(market() ? "msize" : "lsize");
+const sideOf = () => Number($(market() ? "mside" : "lside").value);
+const priceOf = () => market() ? (sideOf() === 0 ? state.ask : state.bid) || state.mark : Math.round(Number($("lprice").value) * 100);
+function sizeFromMargin() {
+  const px = priceOf(), m = Number($("margin").value);
+  if (px > 0 && m > 0) sizeEl().value = ((m * Number($("lev").value)) / (px / 100)).toFixed(3);
+  preview();
+}
+function marginFromSize() {
+  const px = priceOf(), n = Number(sizeEl().value);
+  if (px > 0 && n > 0) $("margin").value = ((n * px / 100) / Number($("lev").value)).toFixed(2);
+  preview();
+}
+// The account after the order fills at its price: position, account
+// leverage, and the estimated liquidation price.
+function preview() {
+  $("levv").textContent = `${$("lev").value}×`;
+  const px = priceOf(), n = Math.round(Number(sizeEl().value) / UNIT);
+  if (!live || !(px > 0) || !(n > 0)) { $("preview").innerHTML = ""; return; }
+  const markC = state.mark || px;
+  const p = live.positions[0] ?? { size: 0, entry: 0 };
+  const d = sideOf() === 0 ? n : -n;
+  let size = p.size + d, entry;
+  if (!p.size || Math.sign(p.size) === Math.sign(d)) entry = p.entry + n * px;           // opening or adding
+  else if (Math.abs(d) <= Math.abs(p.size)) entry = p.entry * Math.abs(size) / Math.abs(p.size); // reducing
+  else entry = Math.abs(size) * px;                                                     // flipping
+  const after = size ? positionView({ size, entry }, markC, live.collateral) : null;
+  const equity = live.collateral + (after?.upnl ?? 0);
+  const lev = after ? after.notional / equity : 0;
+  const needed = (after?.notional ?? 0) * IMR + live.reserved;
+  const row = (k, v) => `<div class="stat"><span>${k}</span><span class="num">${v}</span></div>`;
+  $("preview").innerHTML =
+    row("Position after", size ? `<span class="${size > 0 ? "bid" : "ask"}">${size > 0 ? "+" : "−"}${(Math.abs(size) * UNIT).toFixed(3)} SOL</span>` : "flat") +
+    row("Account leverage", `${lev.toFixed(2)}× <span class="note">of ${MAXLEV}×</span>`) +
+    row("Liq. price ≈", after?.liqCents ? usd(after.liqCents) : "none") +
+    (needed > equity ? `<div class="warn">Needs ${money(needed)} of margin; equity is ${money(equity)}. Lower the size.</div>` : "");
+}
+$("lev").oninput = sizeFromMargin;
+$("margin").oninput = sizeFromMargin;
+for (const id of ["lsize", "msize"]) $(id).oninput = marginFromSize;
+$("lprice").oninput = () => (Number($("margin").value) ? sizeFromMargin() : preview());
+for (const t of document.querySelectorAll(".lev .ticks span")) t.style.left = `${((t.dataset.x - 1) / (MAXLEV - 1)) * 100}%`;
+for (const t of document.querySelectorAll(".lev .ticks span")) t.onclick = () => { $("lev").value = Math.min(MAXLEV, t.dataset.x); sizeFromMargin(); };
+document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", preview));
 
 // ---- Chart: SOL/USD 1m candles --------------------------------------------
 const chart = LightweightCharts.createChart($("chart"), {
@@ -254,6 +327,8 @@ async function refreshAccount() {
   $("onboard").disabled = !ready;
   if (!ready) { for (const id of ["place", "take", "claim"]) $(id).disabled = true; $("coll").textContent = $("pos").textContent = $("upnl").textContent = "–"; return; }
   const m = await readLive();
+  live = m;
+  if (m && !$("margin").value) marginFromSize(); else preview();
   for (const id of ["place", "take", "claim"]) $(id).disabled = !m;
   if (!m) { $("coll").textContent = "no account yet"; return; }
   $("claim").disabled = !m.unclaimed;
