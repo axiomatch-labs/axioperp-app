@@ -167,7 +167,7 @@ export class Bots {
       const best = Number(levels[0][0]);
       return levels.slice(0, SETTINGS.LEVELS).map(([p, q]) => ({
         off: Math.round(Math.abs(Number(p) - best) * 100),
-        lots: Math.min(40_000, Math.max(50, Math.round((Number(q) / SETTINGS.SCALE) * 1000))),
+        lots: Math.min(150_000, Math.max(50, Math.round((Number(q) / SETTINGS.SCALE) * 1000))),
       }));
     };
     const why = [];
