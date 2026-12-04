@@ -286,6 +286,34 @@ export async function readMark() {
   return Number(new DataView(m.buffer, m.byteOffset, m.byteLength).getBigUint64(72, true)) / 1e6;
 }
 
+// The account as it really stands. Fills are booked lazily: the book knows
+// an order was hit, the margin account learns it at the next claim. So the
+// claim is simulated (nothing signed or sent) and the account read as it
+// would be after it. Returns the live account, the mark, and per open order
+// the lots filled but not yet claimed (`unclaimed`).
+export async function readLive() {
+  const a = await conn.getAccountInfo(acct.margin);
+  if (!a) return null;
+  const raw = parseMargin(a.data);
+  if (!raw.orders.length) return { ...raw, mark: await readMark(), unclaimed: 0 };
+  const msg = new TransactionMessage({ payerKey: acct.owner, recentBlockhash: PublicKey.default.toBase58(), instructions: [claimIx(raw.orders)] }).compileToV0Message();
+  const r = await conn.simulateTransaction(new VersionedTransaction(msg), {
+    sigVerify: false, replaceRecentBlockhash: true,
+    accounts: { encoding: "base64", addresses: [acct.margin.toBase58(), MARK.toBase58()] },
+  });
+  const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+  const mk = r.value.accounts?.[1] && b64(r.value.accounts[1].data[0]);
+  const mark = mk ? Number(new DataView(mk.buffer).getBigUint64(72, true)) / 1e6 : await readMark();
+  if (r.value.err) console.warn("live read:", JSON.stringify(r.value.err), (r.value.logs ?? []).slice(-3).join(" | "));
+  // Nothing filled anywhere: the claim fails with "still live" and the
+  // stored account is already exact.
+  if (r.value.err || !r.value.accounts?.[0]) return { ...raw, orders: raw.orders.map((o) => ({ ...o, filled: 0 })), mark, unclaimed: 0 };
+  const live = parseMargin(b64(r.value.accounts[0].data[0]));
+  const left = new Map(live.orders.map((o) => [o.slot, o.size]));
+  const orders = raw.orders.map((o) => ({ ...o, filled: o.size - (left.get(o.slot) ?? 0), size: left.get(o.slot) ?? 0 }));
+  return { ...live, orders, mark, unclaimed: orders.reduce((s, o) => s + o.filled, 0) };
+}
+
 // Order instructions shared by both pages.
 export const cancelIx = (o) => ix([sg(acct.owner, false), rw(acct.margin), rw(MARKET), ...tail(o.price)], [u8(7), u64(o.price), u64(o.clock), u32(Number(o.seq))]);
 export const claimIx = (orders) => ix([sg(acct.owner, false), rw(acct.margin), rw(MARKET), rw(acct.margin), ...tail(orders[orders.length - 1].price)],

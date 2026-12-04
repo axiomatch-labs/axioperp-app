@@ -147,7 +147,7 @@ __NAV__
 <script>window.CFG = __CONFIG__;</script>
 <script type="module">
 import { CFG, conn, PublicKey, TransactionMessage, VersionedTransaction, TransactionInstruction, SystemProgram, PROGRAM, MARKET, MARK, MINT, POOL, FAUCET, ADMIN, TOKEN, ATA_PROGRAM,
-  UNIT, u8, u64, ro, rw, sg, ix, pda, pageOf, pageIdx, tail, $, usd, money, toast, guard, acct, onAccount, sendTx, parseMargin, positionView, claimIx } from "./app.js";
+  UNIT, u8, u64, ro, rw, sg, ix, pda, pageOf, pageIdx, tail, $, usd, money, toast, guard, acct, onAccount, sendTx, readLive, positionView, claimIx } from "./app.js";
 // ---- UI toggles -----------------------------------------------------------
 for (const seg of document.querySelectorAll(".seg")) {
   for (const b of seg.querySelectorAll("button")) {
@@ -253,14 +253,15 @@ async function refreshAccount() {
   const ready = !!acct.margin;
   $("onboard").disabled = !ready;
   if (!ready) { for (const id of ["place", "take", "claim"]) $(id).disabled = true; $("coll").textContent = $("pos").textContent = $("upnl").textContent = "–"; return; }
-  const a = await conn.getAccountInfo(acct.margin);
-  for (const id of ["place", "take", "claim"]) $(id).disabled = !a;
-  if (!a) { $("coll").textContent = "no account yet"; return; }
-  const m = parseMargin(a.data);
+  const m = await readLive();
+  for (const id of ["place", "take", "claim"]) $(id).disabled = !m;
+  if (!m) { $("coll").textContent = "no account yet"; return; }
+  $("claim").disabled = !m.unclaimed;
+  $("claim").textContent = m.unclaimed ? `Claim ${(m.unclaimed * UNIT).toFixed(3)} SOL of fills` : "No fills to claim";
   $("coll").textContent = m.collateral.toLocaleString(undefined, { maximumFractionDigits: 2 }) + " USDC";
   const p = m.positions[0];
   if (!p) { $("pos").textContent = "0.000 SOL"; $("upnl").textContent = money(0); return; }
-  const v = positionView(p, state.mark, m.collateral);
+  const v = positionView(p, m.mark, m.collateral);
   $("pos").innerHTML = `<span class="${v.long ? "bid" : "ask"}">${v.long ? "+" : "−"}${(v.n * UNIT).toFixed(3)} SOL</span> <span class="note">@ ${usd(v.entryCents)}</span>`;
   $("upnl").innerHTML = `<span class="${v.upnl >= 0 ? "bid" : "ask"}">${money(v.upnl)}</span>`;
 }
@@ -295,9 +296,8 @@ async function take() {
     ix([sg(acct.owner, false), rw(acct.margin), rw(MARKET), ...tail(near)], [u8(8), u8(side), u64(size), u64(0)])]);
 }
 async function claim() {
-  const a = await conn.getAccountInfo(acct.margin);
-  const orders = parseMargin(a.data).orders.slice(0, 32);
-  if (!orders.length) { toast("No orders to claim."); return; }
+  const orders = ((await readLive())?.orders ?? []).filter((o) => o.filled);
+  if (!orders.length) { toast("Nothing filled to claim."); return; }
   await sendTx(`Claimed ${orders.length} order${orders.length > 1 ? "s" : ""}`, [claimIx(orders)]);
 }
 $("onboard").onclick = guard(onboard);

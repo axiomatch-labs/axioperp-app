@@ -65,7 +65,7 @@ __NAV__
         <thead><tr><th>Side</th><th class="num">Price</th><th class="num">Size</th><th class="num">Value</th><th></th></tr></thead>
         <tbody id="orders"></tbody>
       </table></div>
-      <p class="note" style="margin:8px 0 0">Your limit orders still on the book, and filled ones not yet claimed. Claiming books fills into your position.</p>
+      <p class="note" style="margin:8px 0 0">Your limit orders on the book. Fills already count in your position and P&amp;L above; claiming writes them into your account on-chain, and anyone else's transaction touching your orders does it too.</p>
     </section>
 
     <section class="card">
@@ -80,7 +80,7 @@ __NAV__
 </main>
 <script>window.CFG = __CONFIG__;</script>
 <script type="module">
-import { CFG, conn, MARKET, UNIT, $, usd, money, guard, acct, onAccount, openWallets, sendTx, parseMargin, positionView, readMark, cancelIx, claimIx, IMR, QUOTE } from "./app.js";
+import { CFG, conn, MARKET, UNIT, $, usd, money, guard, acct, onAccount, openWallets, sendTx, readLive, positionView, cancelIx, claimIx, IMR, QUOTE } from "./app.js";
 
 $("ctaConnect").onclick = () => openWallets();
 let mark = 0, orders = [];
@@ -90,14 +90,13 @@ async function refresh() {
   $("cta").style.display = on ? "none" : "";
   $("body").style.display = on ? "" : "none";
   if (!on) return;
-  const [a, mk] = await Promise.all([conn.getAccountInfo(acct.margin), readMark()]);
-  mark = mk;
-  if (!a) {
+  const m = await readLive();
+  if (!m) {
     $("positions").innerHTML = `<tr><td colspan="6" class="empty">No account yet: get test USDC on the <a href="index.html">Trade</a> page.</td></tr>`;
     $("orders").innerHTML = `<tr><td colspan="5" class="empty">No open orders</td></tr>`;
     return;
   }
-  const m = parseMargin(a.data);
+  mark = m.mark;
   orders = m.orders;
   let upnl = 0, notional = 0;
   const rows = m.positions.map((p) => {
@@ -115,17 +114,21 @@ async function refresh() {
   $("upnl").innerHTML = `<span class="${upnl >= 0 ? "bid" : "ask"}">${money(upnl)}</span>`;
   $("used").textContent = money(used);
   $("usedOf").textContent = equity > 0 ? `${((used / equity) * 100).toFixed(1)}% of equity` : "of equity";
-  $("orders").innerHTML = orders.map((o, i) => `<tr><td class="${o.side ? "ask" : "bid"}">${o.side ? "Sell" : "Buy"}</td><td class="num">${usd(o.price)}</td><td class="num">${(o.size * UNIT).toFixed(3)} SOL</td>
-    <td class="num">${money(o.size * o.price * QUOTE)}</td><td class="num"><button class="ghost sm" data-i="${i}">Cancel</button></td></tr>`).join("")
+  const sol = (n) => (n * UNIT).toFixed(3);
+  $("orders").innerHTML = orders.map((o, i) => `<tr><td class="${o.side ? "ask" : "bid"}">${o.side ? "Sell" : "Buy"}</td><td class="num">${usd(o.price)}</td>
+    <td class="num">${o.size ? `${sol(o.size)} SOL` : "–"}${o.filled ? ` <span class="note">+ ${sol(o.filled)} filled</span>` : ""}</td>
+    <td class="num">${money(o.size * o.price * QUOTE)}</td>
+    <td class="num">${o.size ? `<button class="ghost sm" data-i="${i}">Cancel</button>` : `<span class="note">filled</span>`}</td></tr>`).join("")
     || `<tr><td colspan="5" class="empty">No open orders</td></tr>`;
   for (const b of $("orders").querySelectorAll("button[data-i]")) {
     const o = orders[Number(b.dataset.i)];
     b.onclick = guard(() => sendTx(`Cancelled ${o.side ? "sell" : "buy"} @ ${usd(o.price)}`, [cancelIx(o)]));
   }
-  $("claimAll").disabled = !orders.length;
+  $("claimAll").disabled = !m.unclaimed;
+  $("claimAll").textContent = m.unclaimed ? `Claim ${sol(m.unclaimed)} SOL of fills` : "Nothing to claim";
   $("updated").textContent = `Updated ${new Date().toLocaleTimeString()}`;
 }
-$("claimAll").onclick = guard(() => sendTx(`Claimed ${orders.length} order${orders.length > 1 ? "s" : ""}`, [claimIx(orders)]));
+$("claimAll").onclick = guard(() => { const f = orders.filter((o) => o.filled); return sendTx(`Claimed ${f.length} order${f.length > 1 ? "s" : ""}`, [claimIx(f)]); });
 
 // ---- History: this account's transactions, described from the program's
 // events (place, cancel, take, claim) and instructions.
