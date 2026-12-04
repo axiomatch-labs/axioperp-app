@@ -2,11 +2,11 @@
 // the local runner (run-bots.mjs).
 //
 // - Oracle: writes the SOL-PERP mark from Pyth.
-// - Market maker: a ladder of LEVELS quotes a side around the mark. Every
-//   tick it re-quotes the top levels (and now and then a deeper one) with
-//   fresh prices and sizes, so the book keeps moving; it claims its fills
-//   and rebuilds the ladder when an order filled or the mark moved. Each
-//   change is one transaction: a batch cancel plus the new quotes.
+// - Market maker: a ladder of LEVELS quotes a side around the mark, shaped
+//   like the live SOL book on Binance (its gaps and sizes, scaled down).
+//   Every tick it resizes the levels that drifted most from that book; it
+//   rebuilds the ladder when an order filled or the mark moved. Each change
+//   is one transaction: a batch cancel plus the new quotes.
 // - Sniper: buys asks quoted below the mark and sells into bids above it;
 //   otherwise, now and then, a small market order either way. Its position
 //   stays within MAX_POS lots.
@@ -30,8 +30,9 @@ export const SETTINGS = {
   TICK: 3_000, // ms between market-maker ticks
   ORACLE_EVERY: 15_000, // ms between mark updates
   LEVELS: 10, // quotes a side
-  STEP: 3, // cents between levels
   MOVE: 3, // rebuild once the ladder's middle is this far from the mark
+  SCALE: 40, // the reference book's sizes are divided by this
+  RESHAPE: 3, // levels a side resized per tick between rebuilds
   SNIPE_EVERY: 14_000, // mean ms between the sniper's random market orders
   EDGE: 2, // cents past the mark at which a quote is sniped
   MAX_POS: 5_000, // sniper position bound, in lots of 0.001 SOL
@@ -51,9 +52,6 @@ const pagesAround = (p) => { const k = Math.floor(p / TOP); return [k - 1, k, k 
 export const marginOf = (owner) => pda([Buffer.from("margin"), owner.toBuffer(), MINT.toBuffer()]);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const rand = (a, b) => a + Math.random() * (b - a);
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
-// Units of 0.001 SOL: thinner at the top, deeper further out, with jitter.
-const sizeAt = (i) => Math.round((250 + 220 * i) * rand(0.6, 1.4));
 
 async function retry(f) {
   for (let i = 0, wait = 500; ; i++, wait *= 2) {
@@ -69,7 +67,7 @@ function parseMargin(d) {
   const orders = [];
   for (let slot = 0; slot < 32; slot++) {
     const o = 1104 + slot * 80;
-    if (d[o + 53]) orders.push({ slot, price: Number(d.readBigUInt64LE(o + 32)), clock: d.readBigUInt64LE(o + 40), seq: d.readUInt32LE(o + 48), side: d[o + 52] });
+    if (d[o + 53]) orders.push({ slot, price: Number(d.readBigUInt64LE(o + 32)), clock: d.readBigUInt64LE(o + 40), seq: d.readUInt32LE(o + 48), side: d[o + 52], size: Number(d.readBigUInt64LE(o + 56)) });
   }
   let pos = 0;
   for (let i = 0; i < 8; i++) {
@@ -161,60 +159,88 @@ export class Bots {
     return ix([ro(this.admin.publicKey), rw(this.mm), rw(MARKET), ...this.tail(cents)], [u8(9), u8(orders.length), ...ids]);
   }
 
-  // Price of level i (1 = top) on a side, around the mark.
-  levelPrice(side, i, cents, top) {
-    const off = top + (i - 1) * SETTINGS.STEP;
-    return side === LONG ? cents - off : cents + off;
+  // The shape of a real SOL book: for each side, the top LEVELS levels as
+  // (cents from that side's best, size in lots). Binance's public market
+  // data mirror first, then Coinbase; if both fail, a lumpy random shape.
+  async shape() {
+    const fromLevels = (levels) => {
+      const best = Number(levels[0][0]);
+      return levels.slice(0, SETTINGS.LEVELS).map(([p, q]) => ({
+        off: Math.round(Math.abs(Number(p) - best) * 100),
+        lots: Math.min(40_000, Math.max(50, Math.round((Number(q) / SETTINGS.SCALE) * 1000))),
+      }));
+    };
+    const why = [];
+    for (const [url, src] of [
+      ["https://data-api.binance.vision/api/v3/depth?symbol=SOLUSDT&limit=20", "binance"],
+      ["https://api.exchange.coinbase.com/products/SOL-USD/book?level=2", "coinbase"],
+    ]) {
+      try {
+        const r = await fetch(url, { headers: { "user-agent": "axioperp-devnet-keeper" } });
+        if (!r.ok) { why.push(`${src} ${r.status}`); continue; }
+        const d = await r.json();
+        if (d.bids?.length >= SETTINGS.LEVELS && d.asks?.length >= SETTINGS.LEVELS) return { src: why.length ? `${src} (${why.join("; ")})` : src, bids: fromLevels(d.bids), asks: fromLevels(d.asks) };
+      } catch (e) { why.push(`${src} ${String(e?.message ?? e).slice(0, 60)}`); }
+    }
+    const lumpy = () => { let off = 0; return Array.from({ length: SETTINGS.LEVELS }, (_, i) => { off += i ? (Math.random() < 0.25 ? 2 : 1) : 0; return { off, lots: Math.round(rand(2, 30) * (Math.random() < 0.15 ? 3 : 1) * 1000) }; }); };
+    return { src: `random (${why.join("; ")})`, bids: lumpy(), asks: lumpy() };
   }
 
-  async rebuild(st) {
-    const { cents } = st;
-    let orders = st.maker.orders;
-    if (orders.length) {
-      await this.send([this.claim(orders, cents)], [this.admin], 200_000);
-      orders = (await this.state()).maker.orders;
-    }
-    const top = Math.floor(rand(1, 3));
-    const fresh = [];
-    for (let i = 1; i <= SETTINGS.LEVELS; i++) {
-      fresh.push(this.place(LONG, this.levelPrice(LONG, i, cents, top), sizeAt(i), cents));
-      fresh.push(this.place(SHORT, this.levelPrice(SHORT, i, cents, top), sizeAt(i), cents));
-    }
-    // Old ladder out and the nearest quotes in, together; then the rest.
-    const [first, signers] = this.withMark([...(orders.length ? [this.cancelMany(orders.map((o) => o.slot), cents)] : []), ...fresh.slice(0, 8)], cents);
-    await this.send(first, signers);
-    for (let i = 8; i < fresh.length; i += 6) await this.send(fresh.slice(i, i + 6), [this.maker]);
-    return `rebuilt ${SETTINGS.LEVELS}x2 around ${cents}`;
+  // Our price for a reference level: one cent either side of the mark,
+  // then the reference's gaps.
+  priceOf(side, lvl, cents) {
+    return side === LONG ? cents - 1 - lvl.off : cents + 1 + lvl.off;
   }
 
-  // Re-quote the top one or two levels a side, and sometimes a deeper one.
-  async churn(st) {
+  // The whole ladder anew, in two transactions. The batch cancel also books
+  // whatever of the old ladder filled.
+  async rebuild(st, ref) {
     const { cents, maker } = st;
-    const bySide = (s) => maker.orders.filter((o) => o.side === s).sort((a, b) => (s === LONG ? b.price - a.price : a.price - b.price));
+    const fresh = [];
+    for (let i = 0; i < SETTINGS.LEVELS; i++) {
+      fresh.push(this.place(LONG, this.priceOf(LONG, ref.bids[i], cents), ref.bids[i].lots, cents));
+      fresh.push(this.place(SHORT, this.priceOf(SHORT, ref.asks[i], cents), ref.asks[i].lots, cents));
+    }
+    const out = maker.orders.map((o) => o.slot);
+    const [first, signers] = this.withMark([...(out.length ? [this.cancelMany(out, cents)] : []), ...fresh.slice(0, 8)], cents);
+    await this.send(first, signers);
+    await this.send(fresh.slice(8), [this.maker]);
+    return `rebuilt ${SETTINGS.LEVELS}x2 around ${cents} from ${ref.src}`;
+  }
+
+  // Between rebuilds: resize the levels that differ most from the
+  // reference's sizes now (the top one first), at the same prices.
+  async reshape(st, ref) {
+    const { cents, maker } = st;
     const out = [], add = [];
-    for (const side of [LONG, SHORT]) {
-      const book = bySide(side);
-      const k = Math.random() < 0.5 ? 1 : 2;
-      const deep = Math.random() < 0.3 ? [pick(book.slice(k))].filter(Boolean) : [];
-      for (const o of [...book.slice(0, k), ...deep]) {
-        const i = book.indexOf(o) + 1;
-        out.push(o.slot);
-        // The top level wanders a cent or two; deeper levels keep the grid.
-        const price = i === 1 ? this.levelPrice(side, 1, cents, Math.floor(rand(1, 4))) : this.levelPrice(side, i, cents, 1 + Math.floor(rand(0, 2)));
-        add.push(this.place(side, price, sizeAt(i), cents));
+    for (const [side, levels] of [[LONG, ref.bids], [SHORT, ref.asks]]) {
+      const book = maker.orders.filter((o) => o.side === side).sort((a, b) => (side === LONG ? b.price - a.price : a.price - b.price));
+      const diff = book.map((o, i) => ({ o, i, want: levels[i]?.lots ?? 0, have: o.size }))
+        .filter((x) => x.want && Math.abs(x.want - x.have) / x.have > 0.1)
+        .sort((a, b) => (a.i === 0 ? -1 : b.i === 0 ? 1 : Math.abs(b.want - b.have) / b.have - Math.abs(a.want - a.have) / a.have))
+        .slice(0, SETTINGS.RESHAPE);
+      for (const x of diff) {
+        out.push(x.o.slot);
+        add.push(this.place(side, x.o.price, x.want, cents));
       }
+    }
+    if (!out.length) {
+      const m = this.markIx(cents);
+      if (m.length) await this.send(m, [this.admin], 20_000);
+      return "book matches the reference";
     }
     const [ixs, signers] = this.withMark([this.cancelMany(out, cents), ...add], cents);
     await this.send(ixs, signers);
-    return `churned ${out.length}`;
+    return `resized ${out.length} from ${ref.src}`;
   }
 
   async makerTick(st) {
     const { cents, maker } = st;
+    const ref = await this.shape();
     const bids = maker.orders.filter((o) => o.side === LONG).map((o) => o.price), asks = maker.orders.filter((o) => o.side === SHORT).map((o) => o.price);
     const mid = bids.length && asks.length ? (Math.max(...bids) + Math.min(...asks)) / 2 : null;
-    if (maker.orders.length < 2 * SETTINGS.LEVELS || mid === null || Math.abs(mid - cents) >= SETTINGS.MOVE) return this.rebuild(st);
-    return this.churn(st);
+    if (maker.orders.length < 2 * SETTINGS.LEVELS || mid === null || Math.abs(mid - cents) >= SETTINGS.MOVE) return this.rebuild(st, ref);
+    return this.reshape(st, ref);
   }
 
   // ---- Sniper --------------------------------------------------------------
