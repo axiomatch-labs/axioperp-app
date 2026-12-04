@@ -43,6 +43,8 @@
   .mid { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 14px; margin: 4px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(0,0,0,0.25); }
   .mid .px { font: 700 18px "JetBrains Mono", monospace; }
   .book .foot { padding: 8px 14px 0; font-size: 11px; color: var(--dim); }
+  .lt-sub { font: 500 12px Inter, sans-serif; color: var(--muted); margin-left: 6px; }
+  .lt-sub a { color: #d9ccff; }
   .tape { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
   .tape h2 { margin-bottom: 6px; }
   .tape .row { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 2px 14px; font: 12px "JetBrains Mono", monospace; }
@@ -107,7 +109,7 @@ __NAV__
     <div><label>Best bid</label><div class="v num bid" id="bid">–</div></div>
     <div><label>Best ask</label><div class="v num ask" id="ask">–</div></div>
     <div><label>Spread</label><div class="v num" id="spread">–</div></div>
-    <div><label>Last market order</label><div class="v num" id="lastcu">–</div></div>
+    <div><label>Last trade</label><div class="v num" id="lastcu">–</div></div>
   </div>
 
   <div class="layout">
@@ -596,7 +598,8 @@ function renderTrades(fresh = new Set()) {
   if (!trades.length) { $("tape").innerHTML = `<div class="empty">No trades yet</div>`; return; }
   $("tape").innerHTML = trades.slice(0, 8).map((t) => `<div class="row${fresh.has(t.sig) ? " new" : ""}"><span class="${t.side ? "ask" : "bid"}">${usd(t.price)}</span><span>${(t.lots * UNIT).toFixed(3)}</span><span class="t">${ago(t.time)}</span></div>`).join("");
   const l = trades[0];
-  $("lastcu").innerHTML = `<span class="${l.side ? "ask" : "bid"}">${l.side ? "Sell" : "Buy"} ${(l.lots * UNIT).toFixed(2)}</span> <a class="cu" target="_blank" rel="noopener" href="https://explorer.solana.com/tx/${l.sig}?cluster=devnet">${l.cu.toLocaleString()} CU</a>`;
+  // The matched price (a sweep's average fill), then size and compute units.
+  $("lastcu").innerHTML = `<span class="${l.side ? "ask" : "bid"}">${usd(l.price)}</span> <span class="lt-sub">${(l.lots * UNIT).toFixed(2)} SOL · <a target="_blank" rel="noopener" href="https://explorer.solana.com/tx/${l.sig}?cluster=devnet">${l.cu.toLocaleString()} CU ↗</a></span>`;
 }
 // One transaction's logs: its TAKE events that filled, and the program's
 // own compute units (the "consumed" line, as the CU page measures).
