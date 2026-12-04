@@ -87,6 +87,10 @@ console.log("position:", await page.$$eval("#positions tr", (r) => r.map((x) => 
 console.log("orders:", await page.$$eval("#orders tr", (r) => r.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join(" || ")));
 const cancel = await page.$("#orders button[data-i]");
 if (cancel) { await cancel.click(); await page.waitForTimeout(6000); }
+// Close the position from the Portfolio page: it should go flat.
+const close = await page.$("#positions .close-pos");
+if (close) { await close.click(); await page.waitForTimeout(7000); }
+console.log("position after close:", await page.$$eval("#positions tr", (r) => r.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join(" || ")));
 console.log(show(await page.evaluate(() => window.__txs)));
 await page.waitForTimeout(8000);
 console.log("history:", await page.$$eval("#history tr", (r) => r.map((x) => x.textContent.replace(/\s+/g, " ").trim()).join(" || ")));

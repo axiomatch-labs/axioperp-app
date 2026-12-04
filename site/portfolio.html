@@ -54,7 +54,7 @@ __NAV__
     <section class="card">
       <h2>Position</h2>
       <div class="table-wrap"><table>
-        <thead><tr><th>Market</th><th class="num">Size</th><th class="num">Entry</th><th class="num">Mark</th><th class="num">Unrealized P&amp;L</th><th class="num">Liq. price ≈</th></tr></thead>
+        <thead><tr><th>Market</th><th class="num">Size</th><th class="num">Entry</th><th class="num">Mark</th><th class="num">Unrealized P&amp;L</th><th class="num">Liq. price ≈</th><th></th></tr></thead>
         <tbody id="positions"></tbody>
       </table></div>
     </section>
@@ -80,7 +80,7 @@ __NAV__
 </main>
 <script>window.CFG = __CONFIG__;</script>
 <script type="module">
-import { CFG, conn, MARKET, UNIT, $, usd, money, guard, acct, onAccount, openWallets, sendTx, readLive, positionView, cancelIx, claimIx, IMR, QUOTE } from "./app.js";
+import { CFG, conn, MARKET, UNIT, $, usd, money, guard, acct, onAccount, openWallets, sendTx, readLive, positionView, cancelIx, claimIx, closePosition, IMR, QUOTE } from "./app.js";
 
 $("ctaConnect").onclick = () => openWallets();
 let mark = 0, orders = [];
@@ -92,7 +92,7 @@ async function refresh() {
   if (!on) return;
   const m = await readLive();
   if (!m) {
-    $("positions").innerHTML = `<tr><td colspan="6" class="empty">No account yet: get test USDC on the <a href="index.html">Trade</a> page.</td></tr>`;
+    $("positions").innerHTML = `<tr><td colspan="7" class="empty">No account yet: get test USDC on the <a href="index.html">Trade</a> page.</td></tr>`;
     $("orders").innerHTML = `<tr><td colspan="5" class="empty">No open orders</td></tr>`;
     return;
   }
@@ -104,9 +104,11 @@ async function refresh() {
     upnl += v.upnl; notional += v.notional;
     const pct = (v.upnl / (v.entryCents * v.n * QUOTE)) * 100;
     return `<tr><td>SOL-PERP</td><td class="num ${v.long ? "bid" : "ask"}">${v.long ? "+" : "−"}${(v.n * UNIT).toFixed(3)} SOL</td><td class="num">${usd(v.entryCents)}</td><td class="num">${usd(mark)}</td>
-      <td class="num ${v.upnl >= 0 ? "bid" : "ask"}">${money(v.upnl)} <span class="note">(${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)</span></td><td class="num">${v.liqCents ? usd(v.liqCents) : `<span class="note" title="Your collateral covers this position even if SOL went to $0.">none</span>`}</td></tr>`;
+      <td class="num ${v.upnl >= 0 ? "bid" : "ask"}">${money(v.upnl)} <span class="note">(${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)</span></td><td class="num">${v.liqCents ? usd(v.liqCents) : `<span class="note" title="Your collateral covers this position even if SOL went to $0.">none</span>`}</td>
+      <td class="num"><button class="ghost sm close-pos">Close</button></td></tr>`;
   });
-  $("positions").innerHTML = rows.join("") || `<tr><td colspan="6" class="empty">No position</td></tr>`;
+  $("positions").innerHTML = rows.join("") || `<tr><td colspan="7" class="empty">No position</td></tr>`;
+  for (const b of $("positions").querySelectorAll(".close-pos")) b.onclick = guard(closePosition);
   const equity = m.collateral + upnl;
   const used = notional * IMR + m.reserved;
   $("equity").textContent = money(equity);

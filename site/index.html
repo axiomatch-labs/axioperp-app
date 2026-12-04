@@ -115,7 +115,7 @@ __NAV__
         <button class="wide ghost" id="onboard" disabled>Get 10,000 test USDC and deposit</button>
         <div style="margin-top: 10px">
           <div class="stat"><span>Collateral</span><span class="num" id="coll">–</span></div>
-          <div class="stat"><span>Position</span><span class="num" id="pos">–</span></div>
+          <div class="stat"><span>Position</span><span class="num"><span id="pos">–</span> <button class="ghost sm" id="closePos" style="display:none">Close</button></span></div>
           <div class="stat"><span>Unrealized P&amp;L</span><span class="num" id="upnl">–</span></div>
         </div>
         <a class="note" href="portfolio.html" style="display:inline-block;margin-top:8px">Orders, P&amp;L and history in Portfolio →</a>
@@ -165,7 +165,7 @@ __NAV__
 <script>window.CFG = __CONFIG__;</script>
 <script type="module">
 import { CFG, conn, PublicKey, TransactionMessage, VersionedTransaction, TransactionInstruction, SystemProgram, PROGRAM, MARKET, MARK, MINT, POOL, FAUCET, ADMIN, TOKEN, ATA_PROGRAM,
-  UNIT, u8, u64, ro, rw, sg, ix, pda, pageOf, pageIdx, tail, $, usd, money, toast, guard, acct, onAccount, sendTx, readLive, positionView, claimIx, IMR, QUOTE } from "./app.js";
+  UNIT, u8, u64, ro, rw, sg, ix, pda, pageOf, pageIdx, tail, $, usd, money, toast, guard, acct, onAccount, sendTx, readLive, positionView, claimIx, closePosition, IMR, QUOTE } from "./app.js";
 // ---- UI toggles -----------------------------------------------------------
 for (const seg of document.querySelectorAll(".seg")) {
   for (const b of seg.querySelectorAll("button")) {
@@ -325,7 +325,7 @@ async function refreshMarket() {
 async function refreshAccount() {
   const ready = !!acct.margin;
   $("onboard").disabled = !ready;
-  if (!ready) { for (const id of ["place", "take", "claim"]) $(id).disabled = true; $("coll").textContent = $("pos").textContent = $("upnl").textContent = "–"; return; }
+  if (!ready) { for (const id of ["place", "take", "claim"]) $(id).disabled = true; $("closePos").style.display = "none"; $("coll").textContent = $("pos").textContent = $("upnl").textContent = "–"; return; }
   const m = await readLive();
   live = m;
   if (m && !$("margin").value) marginFromSize(); else preview();
@@ -335,6 +335,7 @@ async function refreshAccount() {
   $("claim").textContent = m.unclaimed ? `Claim ${(m.unclaimed * UNIT).toFixed(3)} SOL of fills` : "No fills to claim";
   $("coll").textContent = m.collateral.toLocaleString(undefined, { maximumFractionDigits: 2 }) + " USDC";
   const p = m.positions[0];
+  $("closePos").style.display = p ? "" : "none";
   if (!p) { $("pos").textContent = "0.000 SOL"; $("upnl").textContent = money(0); return; }
   const v = positionView(p, m.mark, m.collateral);
   $("pos").innerHTML = `<span class="${v.long ? "bid" : "ask"}">${v.long ? "+" : "−"}${(v.n * UNIT).toFixed(3)} SOL</span> <span class="note">@ ${usd(v.entryCents)}</span>`;
@@ -379,6 +380,7 @@ $("onboard").onclick = guard(onboard);
 $("place").onclick = guard(place);
 $("take").onclick = guard(take);
 $("claim").onclick = guard(claim);
+$("closePos").onclick = guard(closePosition);
 // ---- Trades: the program's TAKE events, from the market's transactions ----
 // Event bytes: tag, market, margin, then side u8, size u64, filled u64,
 // notional u128, best bid u64, best ask u64.

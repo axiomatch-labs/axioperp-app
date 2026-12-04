@@ -314,6 +314,19 @@ export async function readLive() {
   return { ...live, orders, mark, unclaimed: orders.reduce((s, o) => s + o.filled, 0) };
 }
 
+// Closing a position: an opposite market order for its whole live size.
+// Unclaimed fills are claimed first in the same transaction, so the stored
+// position equals the live one when the order is booked.
+export const takeIx = (side, lots, nearCents) => ix([sg(acct.owner, false), rw(acct.margin), rw(MARKET), ...tail(nearCents)], [u8(8), u8(side), u64(lots), u64(0)]);
+export async function closePosition() {
+  const live = await readLive();
+  const p = live?.positions[0];
+  if (!p) { toast("No position to close."); return; }
+  const filled = live.orders.filter((o) => o.filled);
+  const ixs = [...(filled.length ? [claimIx(filled)] : []), takeIx(p.size > 0 ? 1 : 0, Math.abs(p.size), live.mark)];
+  return sendTx(`Closed ${p.size > 0 ? "+" : "−"}${(Math.abs(p.size) * UNIT).toFixed(3)} SOL`, ixs);
+}
+
 // Order instructions shared by both pages.
 export const cancelIx = (o) => ix([sg(acct.owner, false), rw(acct.margin), rw(MARKET), ...tail(o.price)], [u8(7), u64(o.price), u64(o.clock), u32(Number(o.seq))]);
 export const claimIx = (orders) => ix([sg(acct.owner, false), rw(acct.margin), rw(MARKET), rw(acct.margin), ...tail(orders[orders.length - 1].price)],
