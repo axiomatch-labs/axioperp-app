@@ -104,7 +104,7 @@ async function refresh() {
     upnl += v.upnl; notional += v.notional;
     const pct = (v.upnl / (v.entryCents * v.n * QUOTE)) * 100;
     return `<tr><td>SOL-PERP</td><td class="num ${v.long ? "bid" : "ask"}">${v.long ? "+" : "−"}${(v.n * UNIT).toFixed(3)} SOL</td><td class="num">${usd(v.entryCents)}</td><td class="num">${usd(mark)}</td>
-      <td class="num ${v.upnl >= 0 ? "bid" : "ask"}">${money(v.upnl)} <span class="note">(${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)</span></td><td class="num">${v.liqCents ? usd(v.liqCents) : `<span class="note" title="Your collateral covers this position even if SOL went to $0.">none</span>`}</td>
+      <td class="num ${v.upnl >= 0 ? "bid" : "ask"}">${money(v.upnl)} <span class="note">(${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%)</span></td><td class="num">${v.liqCents ? usd(v.liqCents) : `<span class="note" title="Your collateral covers this position for any price move up to ten times the mark.">none</span>`}</td>
       <td class="num"><button class="ghost sm close-pos">Close</button></td></tr>`;
   });
   $("positions").innerHTML = rows.join("") || `<tr><td colspan="7" class="empty">No position</td></tr>`;

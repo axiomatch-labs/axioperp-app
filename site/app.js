@@ -278,7 +278,9 @@ export function positionView(p, markCents, collateral) {
   // Equity equals maintenance margin: C + q(±(nP − E)) = MMR·q·n·P.
   const q = QUOTE;
   const liq = long ? (q * p.entry - collateral) / (q * n * (1 - MMR)) : (collateral + q * p.entry) / (q * n * (1 + MMR));
-  return { n, long, entryCents, upnl, liqCents: liq > 0 ? liq : null, notional: n * markCents * q };
+  // A liquidation price below zero or beyond ten times the mark means the
+  // collateral covers the position for any move that matters: none.
+  return { n, long, entryCents, upnl, liqCents: liq > 0 && liq < 10 * markCents ? liq : null, notional: n * markCents * q };
 }
 
 export async function readMark() {

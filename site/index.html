@@ -25,19 +25,30 @@
   .chart-card { padding: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 520px; }
   .chart-head { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
   .chart-head h2 { margin: 0; }
-  #chart { flex: 1; min-height: 460px; }
+  #chart { flex: 1; min-height: 460px; position: relative; }
+  .tf { display: flex; gap: 2px; }
+  .tf button { background: none; color: var(--muted); padding: 3px 8px; font-size: 12px; border-radius: 6px; }
+  .tf button.on { color: var(--fg); background: var(--panel-2); }
+  .src { color: var(--dim); font-size: 11px; font-weight: 500; text-transform: none; letter-spacing: 0; margin-left: 8px; }
+  .ohlc { position: absolute; top: 8px; left: 12px; z-index: 3; font: 500 12px "JetBrains Mono", monospace; color: var(--muted); pointer-events: none; display: flex; gap: 10px; flex-wrap: wrap; }
+  .ohlc b { color: var(--fg); font-weight: 500; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); }
   .legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }
   /* Order book */
   .book { padding: 12px 0 8px; display: flex; flex-direction: column; }
   .book h2 { padding: 0 14px; }
   .book .hdr, .lvl { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 0 14px; font-size: 13px; }
+  .lvl span { position: relative; z-index: 1; }
   .book .hdr { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding-bottom: 6px; }
   .book .hdr span:not(:first-child), .lvl span:not(:first-child) { text-align: right; }
   .lvl { position: relative; height: 23px; align-items: center; font-family: "JetBrains Mono", monospace; cursor: pointer; }
   .lvl:hover { background: var(--panel-2); }
-  .lvl .bar { position: absolute; right: 0; top: 2px; bottom: 2px; opacity: .16; border-radius: 3px 0 0 3px; pointer-events: none; }
-  .asks .bar { background: var(--red); } .bids .bar { background: var(--green); }
+  /* Bars stay right of the price column: a faint one for the running total,
+     a stronger one for the level's own size. */
+  .lvl .depth { position: absolute; right: 0; top: 2px; bottom: 2px; width: 66%; pointer-events: none; }
+  .lvl .depth i { position: absolute; right: 0; top: 0; bottom: 0; border-radius: 3px 0 0 3px; }
+  .lvl .depth .cum { opacity: .09; } .lvl .depth .own { opacity: .28; }
+  .asks .depth i { background: var(--red); } .bids .depth i { background: var(--green); }
   .asks { display: flex; flex-direction: column-reverse; min-height: 240px; justify-content: flex-start; }
   .bids { min-height: 240px; }
   .mid { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 14px; margin: 4px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(0,0,0,0.25); }
@@ -95,8 +106,9 @@ __NAV__
 
   <div class="layout">
     <div class="card chart-card">
-      <div class="chart-head"><h2>SOL/USD · 1m</h2></div>
-      <div id="chart"></div>
+      <div class="chart-head"><h2>SOL/USD<span class="src">spot · Coinbase · line: our mark</span></h2>
+        <div class="tf" id="tf"><button data-g="60" class="on">1m</button><button data-g="300">5m</button><button data-g="900">15m</button><button data-g="3600">1h</button><button data-g="21600">6h</button><button data-g="86400">1D</button></div></div>
+      <div id="chart"><div class="ohlc" id="ohlc"></div></div>
     </div>
 
     <div class="card book">
@@ -235,23 +247,61 @@ for (const t of document.querySelectorAll(".lev .ticks span")) t.style.left = `$
 for (const t of document.querySelectorAll(".lev .ticks span")) t.onclick = () => { $("lev").value = Math.min(MAXLEV, t.dataset.x); sizeFromMargin(); };
 document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", preview));
 
-// ---- Chart: SOL/USD 1m candles --------------------------------------------
+// ---- Chart: SOL/USD spot candles from Coinbase, with our mark and the
+// connected account's market orders.
 const chart = LightweightCharts.createChart($("chart"), {
   autoSize: true,
   layout: { background: { color: "transparent" }, textColor: "#8b90a3", fontFamily: "Inter" },
   grid: { vertLines: { color: "rgba(255,255,255,0.04)" }, horzLines: { color: "rgba(255,255,255,0.04)" } },
-  rightPriceScale: { borderColor: "rgba(255,255,255,0.08)" },
+  rightPriceScale: { borderColor: "rgba(255,255,255,0.08)", scaleMargins: { top: 0.1, bottom: 0.22 } },
   timeScale: { borderColor: "rgba(255,255,255,0.08)", timeVisible: true, secondsVisible: false },
   crosshair: { mode: 0 },
 });
 const candles = chart.addCandlestickSeries({ upColor: "#22c55e", downColor: "#f43f5e", borderVisible: false, wickUpColor: "#22c55e", wickDownColor: "#f43f5e", priceLineVisible: false });
+const volume = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
+chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+let gran = 60, bars = [], markLine = null;
+function legend(bar) {
+  if (!bar) { $("ohlc").innerHTML = ""; return; }
+  const ch = ((bar.close - bar.open) / bar.open) * 100, c = ch >= 0 ? "bid" : "ask";
+  $("ohlc").innerHTML = ["O", "H", "L", "C"].map((k, i) => `<span>${k} <b class="${c}">${[bar.open, bar.high, bar.low, bar.close][i].toFixed(2)}</b></span>`).join("")
+    + `<span class="${c}">${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%</span><span>Vol <b>${Math.round(bar.volume).toLocaleString()}</b></span>`;
+}
+chart.subscribeCrosshairMove((p) => legend((p.time && bars.find((x) => x.time === p.time)) || bars[bars.length - 1]));
 async function loadCandles() {
   try {
-    const r = await fetch("https://api.exchange.coinbase.com/products/SOL-USD/candles?granularity=60");
-    const rows = await r.json();
-    candles.setData(rows.map(([t, lo, hi, op, cl]) => ({ time: t, open: op, high: hi, low: lo, close: cl })).sort((a, b) => a.time - b.time));
+    const g = gran;
+    const rows = await (await fetch(`https://api.exchange.coinbase.com/products/SOL-USD/candles?granularity=${g}`)).json();
+    if (g !== gran) return;
+    bars = rows.map(([t, lo, hi, op, cl, vol]) => ({ time: t, open: op, high: hi, low: lo, close: cl, volume: vol })).sort((a, b) => a.time - b.time);
+    candles.setData(bars);
+    volume.setData(bars.map((x) => ({ time: x.time, value: x.volume, color: x.close >= x.open ? "rgba(34,197,94,0.35)" : "rgba(244,63,94,0.35)" })));
+    legend(bars[bars.length - 1]);
+    drawFills();
   } catch (e) { console.warn("candles", e); }
 }
+for (const b of $("tf").querySelectorAll("button")) b.onclick = () => {
+  $("tf").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  gran = Number(b.dataset.g);
+  loadCandles().then(() => chart.timeScale().fitContent());
+};
+// Our mark, so the gap between spot and the perp's mark is in view.
+function drawMark(cents) {
+  if (!cents) return;
+  const price = cents / 100;
+  if (markLine) markLine.applyOptions({ price });
+  else markLine = candles.createPriceLine({ price, color: "#8b5cf6", lineWidth: 1, lineStyle: 2, axisLabelVisible: true, title: "Mark" });
+}
+// The connected account's market orders, from the trade feed below.
+function drawFills() {
+  if (!bars.length || !acct.margin) { candles.setMarkers([]); return; }
+  const me = acct.margin.toBase58(), first = bars[0].time;
+  candles.setMarkers(trades.filter((t) => t.margin === me && t.time >= first).sort((a, b) => a.time - b.time).map((t) => ({
+    time: Math.floor(t.time / gran) * gran, position: t.side ? "aboveBar" : "belowBar", shape: t.side ? "arrowDown" : "arrowUp",
+    color: t.side ? "#f43f5e" : "#22c55e",
+  })));
+}
+onAccount(() => { try { drawFills(); } catch {} }); // trades may not exist yet on the first call
 loadCandles();
 setInterval(loadCandles, 20_000);
 
@@ -287,11 +337,13 @@ async function readAll() {
   };
 }
 function renderBook({ bids, asks }) {
+  // Both sides on one scale, so their depth compares.
+  const total = (l) => l.reduce((s, x) => s + x[1], 0);
+  const maxCum = Math.max(1, total(bids), total(asks)), maxOwn = Math.max(1, ...bids.map((x) => x[1]), ...asks.map((x) => x[1]));
   const rows = (side, list) => {
     let cum = 0;
-    const withCum = list.map(([p, q]) => (cum += q, [p, q, cum]));
-    const max = Math.max(1, ...withCum.map((x) => x[2]));
-    return withCum.map(([p, q, c]) => `<div class="lvl" data-p="${p}"><span class="${side}">${usd(p)}</span><span>${(q * UNIT).toFixed(2)}</span><span>${(c * UNIT).toFixed(2)}</span><div class="bar" style="width:${(c / max) * 100}%"></div></div>`).join("");
+    return list.map(([p, q]) => (cum += q, `<div class="lvl" data-p="${p}"><span class="${side}">${usd(p)}</span><span>${(q * UNIT).toFixed(2)}</span><span>${(cum * UNIT).toFixed(2)}</span>`
+      + `<div class="depth"><i class="cum" style="width:${(cum / maxCum) * 100}%"></i><i class="own" style="width:${(q / maxOwn) * 100}%"></i></div></div>`)).join("");
   };
   $("asks").innerHTML = rows("ask", asks) || `<div class="empty">No asks</div>`;
   $("bids").innerHTML = rows("bid", bids) || `<div class="empty">No bids</div>`;
@@ -310,6 +362,7 @@ async function refreshMarket() {
   around = [hasBid ? d.bid : around[0], hasAsk ? d.ask : around[1]];
   try { localStorage.setItem("axp.price", String(around[0])); } catch {}
   state = { bid: d.bid, ask: d.ask, mark: d.mark };
+  drawMark(d.mark);
   $("bid").textContent = hasBid ? usd(state.bid) : "–";
   $("ask").textContent = hasAsk ? usd(state.ask) : "–";
   $("mark").textContent = state.mark ? usd(state.mark) : "–";
@@ -410,7 +463,7 @@ function tradesIn(sig, logs, time) {
     const filled = Number(v.getBigUint64(74, true));
     if (!filled) continue;
     const notional = v.getBigUint64(82, true) + (v.getBigUint64(90, true) << 64n);
-    out.push({ sig, side: b[65], lots: filled, price: Math.round(Number(notional) / filled), cu, time });
+    out.push({ sig, margin: new PublicKey(b.slice(33, 65)).toBase58(), side: b[65], lots: filled, price: Math.round(Number(notional) / filled), cu, time });
   }
   return out;
 }
@@ -418,8 +471,9 @@ function addTrades(list) {
   const fresh = new Set();
   for (const t of list) if (!trades.some((x) => x.sig === t.sig)) { trades.push(t); fresh.add(t.sig); }
   trades.sort((a, b) => b.time - a.time);
-  trades.length = Math.min(trades.length, 50);
+  trades.length = Math.min(trades.length, 200);
   renderTrades(fresh);
+  drawFills();
 }
 // Live: the program's logs over the RPC websocket, one subscription per page.
 conn.onLogs(PROGRAM, (r) => { if (!r.err) addTrades(tradesIn(r.signature, r.logs, Date.now() / 1000)); }, "confirmed");
