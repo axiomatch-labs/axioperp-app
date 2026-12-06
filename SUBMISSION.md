@@ -6,7 +6,7 @@ Live demo (devnet): https://axioperp.pages.dev
 
 ## Short description
 
-> AxioPerp: a Solana perps order book that never runs out of compute. A market order across 300 prices costs 10,578 CU (Phoenix 439,913), a liquidation 20,773 CU in one transaction. No crank. Live on devnet with market-making bots.
+> AxioPerp: the Solana perps order book that can't run out of compute. A market order across 300 prices costs 10,578 CU, 40x less than Phoenix. Liquidations always fit in one transaction. The only Solana perp order book with no crank, no keeper and markets in parallel.
 
 ## The problem
 
@@ -15,8 +15,8 @@ Every on-chain order book on Solana pays per price level and per order it touche
 ## What AxioPerp does differently
 
 - **Compute grows only logarithmically with the book.** A market order's cost barely moves with how many prices or orders it fills. It never reaches the transaction limit, at any depth.
-- **No crank.** No keeper transaction is needed to settle fills: a market order completes on its own, and makers claim their fills whenever they like.
-- **Built for parallel execution.** Every instruction declares a fixed, small set of accounts up front, so the Solana runtime can run trades on different markets side by side.
+- **No crank, no keeper.** A trade completes in the trader's own transaction, and makers claim their own fills whenever they like. Drift needs filler bots, Jupiter Perps a keeper for every trade, Mango a crank.
+- **Markets run in parallel.** No instruction in one market writes an account of another, so trades and liquidations in different markets run side by side. On Phoenix perpetuals every order writes the same four accounts, so a BTC liquidation waits for a SOL one.
 - **Liquidation in one instruction.** It closes the position into the book, checks margin across all of the account's markets, and deleverages the remainder, all in one transaction. Deleveraging follows the path-independent rule of Schlegel and Mamageishvili ([arXiv 2611.26623](https://arxiv.org/abs/2611.26623)), so the outcome does not depend on the order in which traders are deleveraged.
 - **Cross margin, up to 10× on the demo market**, with a leverage selector, live liquidation price and one-click close.
 
