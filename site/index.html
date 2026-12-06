@@ -477,19 +477,18 @@ function addTrades(list) {
 }
 // Live: the program's logs over the RPC websocket, one subscription per page.
 conn.onLogs(PROGRAM, (r) => { if (!r.err) addTrades(tradesIn(r.signature, r.logs, Date.now() / 1000)); }, "confirmed");
-// History: a few of the market's latest transactions, one at a time (the
-// public RPC limits transaction lookups).
+// History: the market's latest transactions.
 async function loadHistory() {
-  const sigs = (await conn.getSignaturesForAddress(MARKET, { limit: 25 })).filter((x) => !x.err);
+  // Most of the market's transactions are quote updates: read back in
+  // batches of 20 until 8 trades are found.
+  const sigs = (await conn.getSignaturesForAddress(MARKET, { limit: 100 })).filter((x) => !x.err);
   let found = 0;
-  for (const x of sigs) {
-    if (found >= 4) break;
-    try {
-      const t = await conn.getTransaction(x.signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
-      const got = tradesIn(x.signature, t?.meta?.logMessages, t?.blockTime ?? x.blockTime);
-      if (got.length) { found += got.length; addTrades(got); }
-    } catch { break; }
-    await new Promise((r) => setTimeout(r, 350));
+  for (let i = 0; i < sigs.length && found < 8; i += 20) {
+    const part = sigs.slice(i, i + 20);
+    const txs = await conn.getTransactions(part.map((x) => x.signature), { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+    const got = txs.flatMap((t, j) => tradesIn(part[j].signature, t?.meta?.logMessages, t?.blockTime ?? part[j].blockTime));
+    found += got.length;
+    addTrades(got);
   }
   if (!trades.length) renderTrades();
 }

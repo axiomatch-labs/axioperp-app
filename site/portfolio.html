@@ -157,31 +157,39 @@ function describe(t) {
   const action = [...new Set(tags.map((x) => NAMES[x] ?? `#${x}`))].join(" + ") || "Transaction";
   return { action, details: parts.join("; ") };
 }
-let historyFor = null;
+// Rows are kept in the browser per account: a confirmed transaction never
+// changes, so only signatures not seen before are fetched, all in one
+// batched request.
+const HKEY = (k) => `axp.history.${k}`;
+const loadCache = (k) => { try { return JSON.parse(localStorage.getItem(HKEY(k))) ?? []; } catch { return []; } };
+const saveCache = (k, rows) => { try { localStorage.setItem(HKEY(k), JSON.stringify(rows.slice(0, 50))); } catch {} };
+function renderHistory(rows) {
+  $("history").innerHTML = rows.slice(0, 15).map((r) => `<tr><td class="note">${new Date(r.time * 1000).toLocaleString()}</td><td>${r.action}</td><td class="note">${r.details}</td>
+    <td class="num"><a class="cu" target="_blank" rel="noopener" href="https://explorer.solana.com/tx/${r.sig}?cluster=devnet">${r.cu.toLocaleString()} ↗</a></td></tr>`).join("")
+    || `<tr><td colspan="4" class="empty">No transactions yet</td></tr>`;
+}
+let historyBusy = false;
 async function loadHistory() {
-  if (!acct.margin) return;
-  const key = acct.margin.toBase58();
-  if (historyFor === key) return;
-  historyFor = key;
-  const sigs = (await conn.getSignaturesForAddress(acct.margin, { limit: 15 })).filter((x) => !x.err);
-  const rows = [];
-  // One at a time: the public RPC limits transaction lookups.
-  for (const x of sigs) {
-    try {
-      const t = await conn.getTransaction(x.signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
-      if (!t) continue;
-      const d = describe(t);
-      rows.push(`<tr><td class="note">${new Date((t.blockTime ?? x.blockTime) * 1000).toLocaleString()}</td><td>${d.action}</td><td class="note">${d.details}</td>
-        <td class="num"><a class="cu" target="_blank" rel="noopener" href="https://explorer.solana.com/tx/${x.signature}?cluster=devnet">${t.meta.computeUnitsConsumed.toLocaleString()} ↗</a></td></tr>`);
-      $("history").innerHTML = rows.join("");
-    } catch { break; }
-    await new Promise((r) => setTimeout(r, 300));
-  }
-  if (!rows.length) $("history").innerHTML = `<tr><td colspan="4" class="empty">No transactions yet</td></tr>`;
+  if (!acct.margin || historyBusy) return;
+  historyBusy = true;
+  try {
+    const key = acct.margin.toBase58();
+    let rows = loadCache(key);
+    if (rows.length) renderHistory(rows);
+    const known = new Set(rows.map((r) => r.sig));
+    const sigs = (await conn.getSignaturesForAddress(acct.margin, { limit: 15 })).filter((x) => !x.err && !known.has(x.signature));
+    if (sigs.length) {
+      const txs = await conn.getTransactions(sigs.map((x) => x.signature), { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      const fresh = txs.map((t, i) => t && { sig: sigs[i].signature, time: t.blockTime ?? sigs[i].blockTime, cu: t.meta.computeUnitsConsumed, ...describe(t) }).filter(Boolean);
+      rows = [...fresh, ...rows].sort((a, b) => b.time - a.time);
+      if (acct.margin?.toBase58() === key) saveCache(key, rows);
+    }
+    if (acct.margin?.toBase58() === key) renderHistory(rows);
+  } finally { historyBusy = false; }
 }
 
-onAccount(() => { historyFor = null; refresh().catch(console.warn); loadHistory().catch(console.warn); });
-window.addEventListener("axp:tx", () => { historyFor = null; setTimeout(() => loadHistory().catch(() => {}), 1500); });
+onAccount(() => { refresh().catch(console.warn); loadHistory().catch(console.warn); });
+window.addEventListener("axp:tx", () => setTimeout(() => loadHistory().catch(() => {}), 1500));
 refresh().catch(console.warn);
 setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
