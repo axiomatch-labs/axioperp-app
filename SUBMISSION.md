@@ -14,7 +14,8 @@ Every on-chain order book on Solana pays per price level and per order it touche
 
 ## What AxioPerp does differently
 
-- **Compute grows only logarithmically with the book.** A market order's cost barely moves with how many prices or orders it fills. It never reaches the transaction limit, at any depth.
+- **Compute grows only logarithmically with the book.** Every other Solana book pays for each price and each order it fills; AxioPerp's cost barely moves. From 1 to 300 prices filled, a market order goes from 5,900 to 10,578 CU (1.8×); Manifest's goes from 7,436 to 343,356 (46×). Through a queue at one price it stays at 6,048 CU from 1 order to 300. It never reaches the transaction limit, at any depth.
+- **Cheaper to make markets.** Priority fees are paid per compute unit, so at the same fee rate a quote costs 3.7× less to place than on Phoenix and 2× less than on Manifest, and a cancel up to 2.4× less. Market makers can update more often for the same budget, which means tighter, fresher books.
 - **No crank, no keeper.** A trade completes in the trader's own transaction, and makers claim their own fills whenever they like. Drift needs filler bots, Jupiter Perps a keeper for every trade, Mango a crank.
 - **Markets run in parallel.** No instruction in one market writes an account of another, so trades and liquidations in different markets run side by side. On Phoenix perpetuals every order writes the same four accounts, so a BTC liquidation waits for a SOL one.
 - **Liquidation in one instruction.** It closes the position into the book, checks margin across all of the account's markets, and deleverages the remainder, all in one transaction. Deleveraging follows the path-independent rule of Schlegel and Mamageishvili ([arXiv 2611.26623](https://arxiv.org/abs/2611.26623)), so the outcome does not depend on the order in which traders are deleveraged.
