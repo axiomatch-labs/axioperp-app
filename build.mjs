@@ -8,7 +8,9 @@ const at = (p) => new URL(p, import.meta.url);
 const cfg = JSON.parse(readFileSync(at("./devnet.json")));
 const nums = JSON.parse(readFileSync(at("./numbers.json")));
 const gas = existsSync(at("./gas.json")) ? JSON.parse(readFileSync(at("./gas.json"))) : {};
-const rpc = process.argv[2] ?? "https://api.devnet.solana.com";
+// The site reads through the keeper Worker (Helius behind it): the public
+// devnet server rate-limits pages hard.
+const rpc = process.argv[2] ?? "https://axioperp-keeper.jiangruichao-ok.workers.dev";
 // Where the book is now: the page reads the pages around it first.
 const hint = await (async () => {
   try {

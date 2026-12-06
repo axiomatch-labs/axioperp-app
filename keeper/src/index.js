@@ -9,7 +9,45 @@ import cfg from "../../devnet.json";
 
 const key = (s) => (s ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(s))) : null);
 
+// The site's RPC: the same Helius endpoint, so pages never touch the public
+// devnet server and its rate limits. Only the methods the site uses pass;
+// the key stays in the Worker. Websocket subscriptions (trade feed,
+// confirmations) are passed through as well.
+const METHODS = new Set([
+  "getAccountInfo", "getMultipleAccounts", "getBalance", "getLatestBlockhash", "getSignatureStatuses",
+  "getSignaturesForAddress", "getTransaction", "simulateTransaction", "sendTransaction",
+  "getMinimumBalanceForRentExemption", "getSlot", "getBlockHeight", "getGenesisHash", "getVersion",
+]);
+const ORIGINS = [/^https:\/\/([a-z0-9-]+\.)?axioperp\.pages\.dev$/, /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/];
+const cors = (origin) => ({
+  "access-control-allow-origin": ORIGINS.some((r) => r.test(origin)) ? origin : "https://axioperp.pages.dev",
+  "access-control-allow-methods": "POST, OPTIONS",
+  "access-control-allow-headers": "content-type, solana-client",
+  "access-control-max-age": "86400",
+  vary: "origin",
+});
+
+async function rpc(request, env) {
+  const origin = request.headers.get("origin") ?? "";
+  const upstream = env.RPC_URL || env.RPC;
+  if (request.headers.get("upgrade") === "websocket") {
+    if (origin && !ORIGINS.some((r) => r.test(origin))) return new Response("forbidden", { status: 403 });
+    return fetch(upstream, { headers: { upgrade: "websocket" } });
+  }
+  if (request.method === "OPTIONS") return new Response(null, { headers: cors(origin) });
+  if (request.method !== "POST") return new Response("AxioPerp devnet RPC", { headers: cors(origin) });
+  const body = await request.text();
+  let calls;
+  try { calls = JSON.parse(body); } catch { return new Response("bad json", { status: 400, headers: cors(origin) }); }
+  const list = Array.isArray(calls) ? calls : [calls];
+  const bad = list.find((c) => !METHODS.has(c?.method));
+  if (bad || list.length > 20) return Response.json({ jsonrpc: "2.0", id: bad?.id ?? null, error: { code: -32601, message: `not allowed: ${bad?.method ?? "batch too large"}` } }, { status: 403, headers: cors(origin) });
+  const r = await fetch(upstream, { method: "POST", headers: { "content-type": "application/json" }, body });
+  return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", ...cors(origin) } });
+}
+
 export default {
+  fetch: rpc,
   async scheduled(_event, env, ctx) {
     const bots = new Bots({
       cfg,

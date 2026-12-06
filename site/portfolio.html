@@ -183,7 +183,8 @@ async function loadHistory() {
 onAccount(() => { historyFor = null; refresh().catch(console.warn); loadHistory().catch(console.warn); });
 window.addEventListener("axp:tx", () => { historyFor = null; setTimeout(() => loadHistory().catch(() => {}), 1500); });
 refresh().catch(console.warn);
-setInterval(() => refresh().catch(() => {}), 5000);
+setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
 </script>
 </body>
 </html>
